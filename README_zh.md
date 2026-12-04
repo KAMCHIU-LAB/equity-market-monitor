@@ -1,8 +1,8 @@
-# 📈 Stock Monitor — 多维股票技术分析系统
+# Equity Market Monitor · 多维股票技术分析系统
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
-[![Stars](https://img.shields.io/github/stars/KAMCHIU-LAB/Stock_Monitor?style=social)](https://github.com/KAMCHIU-LAB/Stock_Monitor)
+[![Stars](https://img.shields.io/github/stars/KAMCHIU-LAB/equity-market-monitor?style=social)](https://github.com/KAMCHIU-LAB/equity-market-monitor)
 
 [English](README.md) | **简体中文**
 
@@ -330,7 +330,7 @@ python3 main.py --all
 ## 项目结构
 
 ```
-stock_monitor/
+equity-market-monitor/
 ├── main.py                # 入口,命令行解析
 ├── config.py              # 指标参数、建议阈值
 ├── watchlist.json         # 自选股配置(已 gitignore)
@@ -385,6 +385,6 @@ MIT License,详见 [LICENSE](LICENSE)。
 
 ## Star History
 
-[![Star History Chart](https://api.star-history.com/svg?repos=KAMCHIU-LAB/Stock_Monitor&type=Date)](https://star-history.com/#KAMCHIU-LAB/Stock_Monitor&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=KAMCHIU-LAB/equity-market-monitor&type=Date)](https://star-history.com/#KAMCHIU-LAB/equity-market-monitor&Date)
 
 如果 Stock Monitor 对你的分析有帮助,欢迎点个 ⭐,让更多人发现这个项目。

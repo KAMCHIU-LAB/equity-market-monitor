@@ -1,8 +1,8 @@
-# 📈 Stock Monitor — Multi-Dimension Technical Analysis System
+# Equity Market Monitor · Multi-Dimension Technical Analysis System
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
-[![Stars](https://img.shields.io/github/stars/KAMCHIU-LAB/Stock_Monitor?style=social)](https://github.com/KAMCHIU-LAB/Stock_Monitor)
+[![Stars](https://img.shields.io/github/stars/KAMCHIU-LAB/equity-market-monitor?style=social)](https://github.com/KAMCHIU-LAB/equity-market-monitor)
 
 **English** | [简体中文](README_zh.md)
 
@@ -10,7 +10,7 @@ Rule-based analysis engine for **US / A-share / HK equity markets**. Combines te
 
 **No API keys. No database. Zero config** — Python 3.10+ with yfinance + akshare.
 
-Scores are heuristic summaries, not calibrated probabilities or validated return forecasts. See [data quality and method limitations (中文)](AUDIT.md).
+Scores are heuristic summaries, not calibrated probabilities or validated return forecasts. See [data quality and method limitations](AUDIT.en.md).
 
 ## Quick Start
 
@@ -57,7 +57,7 @@ python main.py --all                   # full analysis pipeline
 
 `--local` loads `.cache/<symbol>.csv` or generates synthetic prices when that file is absent. It skips external per-stock data; the result is a demo, not current market analysis. `--sector`, `--market-status`, and those stages of `--all` still require network access.
 
-`--json` formats results as JSON, but data-fetch and watchlist messages may also appear on stdout. Inspect the output before using it as a machine-readable stream.
+`--json` formats results as JSON, but data-fetch and watchlist messages may also appear on stdout. Inspect the output before using it as a machine-readable stream. Report text uses Chinese labels. For example, `中性 / 观望` means neutral, and `强势上涨` means a strong uptrend. Use the [score bands](#score-to-label-mapping) to interpret the numeric `score` field.
 
 The default `watchlist.json`, `watchlist.txt`, and `.cache/` are gitignored. Custom watchlist filenames and exported reports are not automatically ignored; keep private holdings out of commits and shared output.
 
@@ -330,7 +330,7 @@ python3 main.py --all
 ## Project Structure
 
 ```
-stock_monitor/
+equity-market-monitor/
 ├── main.py                # Entry point, CLI argument parsing
 ├── config.py              # Indicator parameters, recommendation thresholds
 ├── watchlist.json         # Watchlist configuration (gitignored)
@@ -383,6 +383,6 @@ This system is for educational and research purposes only. It does not constitut
 
 ## Star History
 
-[![Star History Chart](https://api.star-history.com/svg?repos=KAMCHIU-LAB/Stock_Monitor&type=Date)](https://star-history.com/#KAMCHIU-LAB/Stock_Monitor&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=KAMCHIU-LAB/equity-market-monitor&type=Date)](https://star-history.com/#KAMCHIU-LAB/equity-market-monitor&Date)
 
 If Stock Monitor helps your analysis, consider giving it a ⭐ — it helps more people find this project.
