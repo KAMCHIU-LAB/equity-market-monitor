@@ -78,18 +78,27 @@ The default `watchlist.json`, `watchlist.txt`, and `.cache/` are gitignored. Cus
 
 ```mermaid
 flowchart LR
-    A1["watchlist.json\nor CLI args"] --> A2["ticker_alias.py\n216 name-code mappings"]
-    A2 --> B1["yfinance\nUS"]
-    A2 --> B2["akshare\nA-share / HK"]
-    B1 --> B3["multi_fetcher.py\nUnified OHLCV"]
-    B2 --> B3
-    B3 --> C["Indicators + Signal Analysis\nTechnical | Fundamental | Valuation\nSentiment | Options | Context | Levels"]
-    C --> D1["Composite Score\n0-100"]
-    D1 --> D2["Rich Terminal Report\nJSON Export | Alert Rules"]
-    B3 --> CHECK["Data Checks + Manual Review Card"]
-    CHECK --> D2
-    EXTRA["Sector Rotation + Market Regime\nSeparate reports"] --> D2
+    Entry["main.py · CLI or watchlist"] --> Mode{"Run mode"}
+    Mode -->|Stock analysis| Symbols["watchlist_loader / ticker_alias"]
+    Symbols -->|Online| Online["multi_fetcher · US, A-share or HK data"]
+    Symbols -->|--local| Local["local_data · CSV or synthetic prices"]
+    Online --> Compute["Indicators, data checks and signals"]
+    Local --> Compute
+    Online --> Extra["Market-specific data and signals"]
+    Extra --> Score["levels / analyzer · key levels and rule-based score"]
+    Compute --> Score
+    Score --> Output["Rich report or JSON on stdout"]
+    Mode -->|Market status or sector rotation| Market["market_status / sector_rotation"]
+    Market --> Output
 ```
+
+| Layer | Responsibility |
+|---|---|
+| Entry and dispatch | [main.py](main.py) resolves CLI symbols and watchlists through [watchlist_loader.py](watchlist_loader.py) and [ticker_alias.py](ticker_alias.py). `--all` runs market status, sector rotation, then individual stocks. |
+| Source adapters | [multi_fetcher.py](multi_fetcher.py) normalizes online history from yfinance for US equities and akshare for A-share and HK equities. [local_data.py](local_data.py) serves the offline per-stock demo. Live market and sector stages require network access. |
+| Analysis and output | [data_validator.py](data_validator.py) provides data checks, [levels.py](levels.py) calculates key levels, and [analyzer.py](analyzer.py) combines technical and available market-specific signals. [report.py](report.py) renders terminal views. With `--json`, the CLI writes a JSON document per stage to stdout. |
+
+[requirements.txt](requirements.txt) lists Python dependencies, including pandas, NumPy, SciPy, Rich and the provider clients. Local caches are scoped to individual data helpers. See the [data pipeline](#data-pipeline) for cache behavior and the [data-quality audit](AUDIT.en.md) for what the scores support.
 
 ## Scoring Model
 

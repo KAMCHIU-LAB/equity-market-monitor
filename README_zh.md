@@ -78,18 +78,27 @@ python main.py --all                   # 一键全量分析
 
 ```mermaid
 flowchart LR
-    A1["watchlist.json\n或命令行参数"] --> A2["ticker_alias.py\n216 个名称映射"]
-    A2 --> B1["yfinance\n美股"]
-    A2 --> B2["akshare\nA股 / 港股"]
-    B1 --> B3["multi_fetcher.py\n统一 OHLCV"]
-    B2 --> B3
-    B3 --> C["指标与信号分析\n技术面 | 基本面 | 估值\n情绪 | 期权 | 大盘对标 | 价位"]
-    C --> D1["综合评分\n0-100"]
-    D1 --> D2["Rich 终端报告\nJSON 导出 | 告警规则"]
-    B3 --> CHECK["数据检查与人工核对卡"]
-    CHECK --> D2
-    EXTRA["行业轮动与大盘状态\n独立报告"] --> D2
+    Entry["main.py · 命令行或自选股"] --> Mode{"运行模式"}
+    Mode -->|个股分析| Symbols["watchlist_loader / ticker_alias"]
+    Symbols -->|联网| Online["multi_fetcher · 美股、A 股或港股行情"]
+    Symbols -->|--local| Local["local_data · CSV 或模拟行情"]
+    Online --> Compute["指标、数据核对与信号"]
+    Local --> Compute
+    Online --> Extra["各市场可用的数据与信号"]
+    Extra --> Score["levels / analyzer · 关键价位与规则评分"]
+    Compute --> Score
+    Score --> Output["Rich 终端报告或标准输出中的 JSON"]
+    Mode -->|大盘状态或行业轮动| Market["market_status / sector_rotation"]
+    Market --> Output
 ```
+
+| 层次 | 职责 |
+|---|---|
+| 入口与调度 | [main.py](main.py) 通过 [watchlist_loader.py](watchlist_loader.py) 和 [ticker_alias.py](ticker_alias.py) 读取命令行代码或自选股。`--all` 依次运行大盘状态、行业轮动和个股分析。 |
+| 数据适配 | [multi_fetcher.py](multi_fetcher.py) 统一历史行情格式。美股使用 yfinance，A 股和港股使用 akshare。[local_data.py](local_data.py) 提供个股离线演示。实时大盘和行业轮动需联网。 |
+| 分析与输出 | [data_validator.py](data_validator.py) 提供数据核对，[levels.py](levels.py) 计算关键价位，[analyzer.py](analyzer.py) 汇总技术信号和各市场可用信号。[report.py](report.py) 渲染终端报告。使用 `--json` 时，每个执行阶段分别在标准输出中打印一份 JSON。 |
+
+[requirements.txt](requirements.txt) 列出 pandas、NumPy、SciPy、Rich 和数据源客户端等 Python 依赖。各数据读取辅助函数按需使用本地缓存。参见[数据流水线](#数据流水线)和[数据质量审计](AUDIT.md)了解缓存行为与评分的适用范围。
 
 ## 评分模型
 
