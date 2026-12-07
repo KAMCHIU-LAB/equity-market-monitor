@@ -252,7 +252,8 @@ def _deduplicate_and_sort(levels: list[dict], reverse: bool = False) -> list[dic
     if not levels:
         return []
 
-    sorted_levels = sorted(levels, key=lambda x: x["price"], reverse=True)
+    sorted_levels = sorted((level for level in levels if level["price"] > 0),
+                           key=lambda level: level["price"], reverse=True)
     merged = []
 
     for level in sorted_levels:
@@ -367,24 +368,17 @@ def _calc_risk_reward(current_price: float,
     reward = nearest_resistance["price"] - current_price
     risk = current_price - nearest_support["price"]
 
-    if risk <= 0.1:
+    if risk <= 0 or reward <= 0:
         return {
             "ratio": None,
-            "assessment": "现价低于最近支撑位，风险极高",
+            "assessment": "缺少分列现价两侧的参考价位",
             "nearest_support": nearest_support["price"],
             "nearest_resistance": nearest_resistance["price"],
         }
 
     ratio = reward / risk
 
-    if ratio > 3:
-        assessment = f"极佳 (R:R = {ratio:.1f}:1)，盈亏比优秀"
-    elif ratio > 2:
-        assessment = f"良好 (R:R = {ratio:.1f}:1)，适合入场"
-    elif ratio > 1:
-        assessment = f"一般 (R:R = {ratio:.1f}:1)，谨慎操作"
-    else:
-        assessment = f"差 (R:R = {ratio:.1f}:1)，不宜追高"
+    assessment = f"到上方参考位的距离为到下方参考位的 {ratio:.1f} 倍"
 
     return {
         "nearest_support": nearest_support["price"],
@@ -407,16 +401,10 @@ def _generate_level_signals(current: float,
     if supports:
         s = supports[0]
         dist = (current - s["price"]) / current * 100
-        if dist < 2:
-            signals.append({
-                "name": f"距支撑 ${s['price']:.2f} 仅 {dist:.1f}%（{s['method']}），可设止损于此下方",
-                "type": "bearish", "weight": 1
-            })
-        else:
-            signals.append({
-                "name": f"最近支撑 ${s['price']:.2f}（距现价 {dist:.1f}%）",
-                "type": "neutral", "weight": 0
-            })
+        signals.append({
+            "name": f"最近支撑参考位 ${s['price']:.2f}（距现价 {dist:.1f}%）",
+            "type": "neutral", "weight": 0
+        })
 
     # 最近阻力
     if resistances:

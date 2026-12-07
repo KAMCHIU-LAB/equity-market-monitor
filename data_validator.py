@@ -5,14 +5,15 @@
 """
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import numpy as np
 import pandas as pd
 
-from equity_asia_sessions import asian_session_status
-from index_market_sessions import CALENDAR_START, CALENDAR_END, session_hours
+from equity_asia_sessions import LOCAL_ZONE, asian_session_status
+from index_market_sessions import CALENDAR_START, CALENDAR_END, DAILY_BAR_DELAY, EASTERN, session_hours
 
 
 class DataQualityReport:
@@ -41,7 +42,10 @@ class DataQualityReport:
     def as_dict(self):
         status = "error" if self.errors else "warning" if self.warnings else "ok"
         return {"status": status, "errors": self.errors, "warnings": self.warnings,
-                "checks": self.checks}
+                "checks": self.checks, "can_analyze": self.can_analyze,
+                "latest_bar_date": self.metrics.get("last_data_date"),
+                "expected_session": self.metrics.get("expected_session"),
+                "as_of": self.metrics.get("as_of")}
 
 
 def _add_bar_error(report, name, mask, columns):
@@ -55,16 +59,26 @@ def _add_bar_error(report, name, mask, columns):
     report.add_check(name, False, f"{len(rows)} 行异常，最近 {day}（{values}）", "error")
 
 
-def _scheduled_session(symbol, info, day, now):
+def _calendar_zone(symbol, info):
     if symbol.endswith((".SS", ".SZ", ".HK")):
-        return asian_session_status(symbol, day, now)
+        return LOCAL_ZONE
     exchange = info.get("exchange")
-    if exchange:
-        us_equity = exchange in {"NYQ", "NMS", "NGM", "NCM", "ASE", "PCX", "BTS"}
-    else:
-        us_equity = (info.get("quoteType") in (None, "EQUITY", "ETF")
-                     and re.fullmatch(r"[A-Z]{1,6}(?:-[A-Z])?", symbol))
-    if not us_equity:
+    if exchange in {"NYQ", "NMS", "NGM", "NCM", "ASE", "PCX", "BTS"}:
+        return EASTERN
+    if symbol in {"^GSPC", "^DJI", "^IXIC", "^NDX", "^RUT"}:
+        return EASTERN
+    if (exchange in {None, "", "LOCAL", "N/A", "us"}
+            and info.get("quoteType") in (None, "EQUITY", "ETF")
+            and re.fullmatch(r"[A-Z]{1,6}(?:-[A-Z])?", symbol)):
+        return EASTERN
+    return None
+
+
+def _scheduled_session(symbol, info, day, now):
+    zone = _calendar_zone(symbol, info)
+    if zone == LOCAL_ZONE:
+        return asian_session_status(symbol, day, now)
+    if zone != EASTERN:
         return None
     if day.weekday() >= 5:
         return "closed"
@@ -74,6 +88,75 @@ def _scheduled_session(symbol, info, day, now):
             return "closed"
         return "trading" if now >= hours[1] else "pending"
     return None
+
+
+def latest_published_session(symbol, as_of=None, info=None):
+    """Return the latest covered session past scheduled close and publication delay."""
+    symbol = symbol.upper()
+    info = info or {}
+    zone = _calendar_zone(symbol, info)
+    if zone is None:
+        return None
+    now = as_of if as_of is not None else datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        raise ValueError("as_of must include its timezone")
+    day = now.astimezone(zone).date()
+    while True:
+        status = _scheduled_session(symbol, info, day, now - DAILY_BAR_DELAY)
+        if status is None:
+            return None
+        if status == "trading":
+            return day
+        day -= timedelta(days=1)
+
+
+def _session_dates(index, zone):
+    """Naive daily labels use venue dates. Convert aware timestamps to the venue first."""
+    if not isinstance(index, pd.DatetimeIndex):
+        if pd.api.types.infer_dtype(index, skipna=True) not in {"string", "date", "datetime", "datetime64"}:
+            raise ValueError("日线索引需要日期")
+        try:
+            index = pd.DatetimeIndex(pd.to_datetime(index, format="mixed"))
+        except ValueError:
+            # CSV timestamp strings may carry different UTC offsets across DST.
+            stamps = [pd.Timestamp(item) for item in index]
+            if not all(stamp.tzinfo is not None for stamp in stamps):
+                raise
+            index = pd.DatetimeIndex(pd.to_datetime(stamps, utc=True))
+    if index.hasnans:
+        raise ValueError("存在空日期")
+    if index.tz is not None:
+        index = index.tz_convert(zone or index.tz).tz_localize(None)
+    dates = index.normalize()
+    if not dates.is_unique:
+        raise ValueError("同一交易日包含重复记录")
+    if not dates.is_monotonic_increasing:
+        raise ValueError("日期未按交易顺序递增")
+    return dates
+
+
+def _check_freshness(report, symbol, info, df, now, zone):
+    last = df.index[-1].date()
+    today = now.astimezone(zone or timezone.utc).date()
+    expected = latest_published_session(symbol, now, info)
+    report.metrics.update(last_data_date=last.isoformat(),
+                          expected_session=expected.isoformat() if expected else None)
+    if last > today:
+        report.add_check("数据时效性", False, f"最新日线 {last} 是未来日期，当地参考日期 {today}", "error")
+    elif expected is None:
+        age = (today - last).days
+        # Time alone cannot resolve an exchange holiday. Do not accept arbitrarily old data.
+        block = age > 14
+        detail = f"交易日历未覆盖，最新日线 {last} 距参考日期 {age} 天，完整性待核实"
+        report.add_check("数据时效性", False, detail, "error" if block else "warning")
+    elif last > expected and _scheduled_session(symbol, info, last, now) != "closed":
+        report.add_check("数据时效性", False, f"{last} 未到日线确认时间，最近应有完整日线 {expected}", "error")
+    elif pd.Timestamp(expected) not in df.index:
+        report.add_check("数据时效性", False, f"缺少最近应有完整交易日 {expected}，最新记录 {last}", "error")
+    elif last > expected and df["volume"].iloc[-1] != 0:
+        report.add_check("数据时效性", False, f"休市日 {last} 记录了非零成交量，最近交易日 {expected}", "error")
+    else:
+        report.add_check("数据时效性", True, f"已包含最近应有完整交易日 {expected}，最新记录 {last}")
 
 
 def _zero_volume_reason(symbol, info, stamp, row, now):
@@ -112,7 +195,16 @@ def _check_zero_volume(report, symbol, df, info, now):
         report.add_check("零成交量", not warn, detail, "warning" if warn else "info")
 
 
-def validate_all(symbol: str, df: pd.DataFrame, info: dict, live_price: Optional[float] = None) -> DataQualityReport:
+def _positive_price(value):
+    try:
+        price = float(value)
+    except (TypeError, ValueError):
+        return None
+    return price if np.isfinite(price) and price > 0 else None
+
+
+def validate_all(symbol: str, df: pd.DataFrame, info: dict, live_price: Optional[float] = None,
+                 *, as_of: Optional[datetime] = None) -> DataQualityReport:
     """核对 OHLCV 原始数据后再执行时效与行情源检查。"""
     report = DataQualityReport()
 
@@ -129,6 +221,24 @@ def validate_all(symbol: str, df: pd.DataFrame, info: dict, live_price: Optional
         report.add_check("必要列", False, f"缺少: {missing}", "error")
         return report
 
+    symbol = symbol.upper()
+    now_utc = as_of if as_of is not None else datetime.now(timezone.utc)
+    if now_utc.tzinfo is None:
+        raise ValueError("as_of must include its timezone")
+    now_utc = now_utc.astimezone(timezone.utc)
+    report.metrics["as_of"] = now_utc.isoformat()
+    zone = _calendar_zone(symbol, info)
+    if zone is None and info.get("exchangeTimezoneName"):
+        try:
+            zone = ZoneInfo(info["exchangeTimezoneName"])
+        except (TypeError, ValueError, ZoneInfoNotFoundError):
+            pass
+    try:
+        dates = _session_dates(df.index, zone)
+    except (TypeError, ValueError, OverflowError) as exc:
+        report.add_check("日线日期", False, f"日期无效或顺序错误（{exc}）", "error")
+        return report
+    df = df.set_axis(dates)
     prices = ["open", "high", "low", "close"]
     numeric = df[required].apply(pd.to_numeric, errors="coerce")
     ohlc = numeric[prices]
@@ -143,8 +253,6 @@ def validate_all(symbol: str, df: pd.DataFrame, info: dict, live_price: Optional
     _add_bar_error(report, "成交量有效性", volume.isna() | ~np.isfinite(volume) | volume.lt(0), df[["volume"]])
     if report.errors:
         return report
-    report.can_analyze = True
-    now_utc = datetime.now(timezone.utc)
     # Retain optional per-bar metadata from local CSVs.
     df = df.assign(**{field: numeric[field] for field in required})
     _check_zero_volume(report, symbol, df, info, now_utc)
@@ -154,85 +262,33 @@ def validate_all(symbol: str, df: pd.DataFrame, info: dict, live_price: Optional
     extreme = returns[abs(returns) > 0.20]
     if len(extreme) > 0:
         report.add_check("价格连续性", False,
-                        f"{len(extreme)} 天单日波动 >20%（可能是拆股/数据错误）",
+                        f"{len(extreme)} 天收盘变动 >20%，最近 {extreme.index[-1].date()}（需核对复权或原始行情）",
                         "error")
     else:
         report.add_check("价格连续性", True, "无异常跳空")
 
-    # --- 3. 数据时效性 ---
-    last_date = df.index[-1]
+    _check_freshness(report, symbol, info, df, now_utc, zone)
 
-    if hasattr(last_date, 'tz') and last_date.tz is not None:
-        last_date_ts = last_date.tz_convert('UTC').replace(tzinfo=None)
-    else:
-        last_date_ts = pd.Timestamp(last_date).tz_localize(None)
-
-    hours_since = (now_utc.replace(tzinfo=None) - last_date_ts).total_seconds() / 3600
-    report.metrics["last_data_date"] = last_date.strftime("%Y-%m-%d") if hasattr(last_date, 'strftime') else str(last_date)[:10]
-    report.metrics["hours_since_last"] = round(hours_since, 1)
-
-    if hours_since > 48:
-        report.add_check("数据时效性", False,
-                        f"最新数据 {report.metrics['last_data_date']}（{hours_since/24:.0f}天前），严重过期",
-                        "error")
-    elif hours_since > 30:
-        report.add_check("数据时效性", True,
-                        f"最新 {report.metrics['last_data_date']}（{hours_since/24:.0f}天前），可能跨交易日",
-                        "warning")
-    else:
-        report.add_check("数据时效性", True,
-                        f"最新 {report.metrics['last_data_date']}（{hours_since:.0f}小时前）")
-
-    # --- 4. info vs history 交叉验证 ---
     last_close = float(df["close"].iloc[-1])
-    prev_close_info = info.get("previousClose")
-    report.metrics["last_close"] = round(last_close, 2)
-    report.metrics["live_price"] = round(live_price, 2) if live_price else None
-
-    # 判断最后一行是否被实时价回填过（Backfill 标记）
-    # 如果 last_close == live_price，说明是回填的实时价
-    is_backfilled = live_price and abs(last_close - live_price) < 0.01
-    report.metrics["is_backfilled"] = is_backfilled
-
-    if is_backfilled:
-        # 实时价回填的情况：和 info.previousClose 不相等是正常的（跨日了）
-        report.add_check("收盘价来源", True,
-                        f"最后收盘价 = 实时价 ${last_close:.2f}（数据未结算，已用实时价回填）",
-                        "warning")
-        # 验证倒数第二行的 Close 应该 ≈ previousClose
-        if len(df) >= 2 and prev_close_info:
-            prev_hist_close = float(df["close"].iloc[-2])
-            prev_diff = abs(prev_hist_close - prev_close_info) / prev_close_info * 100
-            if prev_diff > 1:
-                report.add_check("info-history一致性", False,
-                               f"倒数第二日收盘 ${prev_hist_close:.2f} vs info昨收 ${prev_close_info:.2f} 差 {prev_diff:.1f}%",
-                               "error")
-            else:
-                report.add_check("info-history一致性", True,
-                               f"T-1收盘 ${prev_hist_close:.2f} ≈ info昨收 ${prev_close_info:.2f}")
-    else:
-        # 正常结算数据
-        if prev_close_info:
-            diff_pct = abs(last_close - prev_close_info) / prev_close_info * 100
-            if diff_pct > 3:
-                report.add_check("info-history一致性", False,
-                               f"收盘 ${last_close:.2f} vs info昨收 ${prev_close_info:.2f} 差 {diff_pct:.1f}%",
-                               "error")
-            elif diff_pct > 0.5:
-                report.add_check("info-history一致性", True,
-                               f"收盘 ${last_close:.2f} vs info昨收 ${prev_close_info:.2f} 差 {diff_pct:.1f}%",
-                               "warning")
-            else:
-                report.add_check("info-history一致性", True,
-                               f"收盘 ${last_close:.2f} ≈ info昨收 ${prev_close_info:.2f}")
-
-    # 如果 live_price 存在但和 last_close 不同（且没被回填）→ 实时价≠收盘价，正常
-    if live_price and not is_backfilled:
-        live_diff = abs(live_price - last_close) / last_close * 100
-        if live_diff > 2:
-            report.add_check("实时-收盘价差", True,
-                           f"实时价 ${live_price:.2f} vs 收盘 ${last_close:.2f} 差 {live_diff:.1f}%（盘后波动正常）",
-                           "warning")
+    live_price = _positive_price(live_price)
+    prev_close_info = _positive_price(info.get("previousClose"))
+    report.metrics.update(last_close=round(last_close, 2), live_price=live_price, is_backfilled=None)
+    if live_price is not None and abs(last_close - live_price) < 0.01:
+        report.add_check("收盘价来源", True, "日线收盘与报价相近，回填来源未核实")
+    if prev_close_info is not None:
+        supplied_day = info.get("previousCloseDate")
+        try:
+            compare_date = _session_dates(pd.Index([supplied_day]), zone)[0]
+        except (TypeError, ValueError, OverflowError):
+            compare_date = None
+        if compare_date is not None and compare_date in df.index:
+            close = float(df.at[compare_date, "close"])
+            diff = abs(close - prev_close_info) / prev_close_info
+            report.add_check("同日收盘核对", diff <= 0.03,
+                             f"{compare_date.date()} 日线 {close:.2f}，报价源昨收 {prev_close_info:.2f}，差异 {diff:.1%}",
+                             "error" if diff > 0.03 else "info")
+        else:
+            report.add_check("同日收盘核对", True, "报价源昨收缺少可匹配的交易日期，未作同日比较")
 
     # --- 5. 货币单位 ---
     currency = info.get("currency", "USD")
@@ -277,14 +333,15 @@ def validate_all(symbol: str, df: pd.DataFrame, info: dict, live_price: Optional
         else:
             report.add_check("拆股复权", True, "无异常复权问题")
 
-    # --- 8. 生成交叉验证卡片 ---
+    report.can_analyze = not report.errors
+    # Keep legacy keys for existing display clients.
     report.cross_check_card = {
         "股票代码": symbol,
         "数据日期": report.metrics.get("last_data_date", "?"),
-        "数据时效": f"{report.metrics.get('hours_since_last', '?')}小时前",
-        "收盘价(yf)": f"${last_close:.2f}",
-        "实时价(yf)": f"${live_price:.2f}" if live_price else "N/A",
-        "昨收(info)": f"${prev_close_info:.2f}" if prev_close_info else "N/A",
+        "数据时效": report.metrics.get("expected_session") or "日历待核实",
+        "收盘价(yf)": f"{last_close:.2f}",
+        "实时价(yf)": f"{live_price:.2f}" if live_price else "N/A",
+        "昨收(info)": f"{prev_close_info:.2f}" if prev_close_info else "N/A",
         "货币": currency,
         "交易所": exchange,
         "市场状态": market_state,
@@ -310,8 +367,8 @@ def print_validation_log(report: DataQualityReport):
 
     m = report.metrics
     console.print(f"  [dim]数据: {m.get('rows','?')}行 | "
-                 f"{m.get('last_data_date','?')} ({m.get('hours_since_last','?')}h前) | "
-                 f"${m.get('last_close','?')} | "
+                 f"{m.get('last_data_date','?')} | "
+                 f"{m.get('last_close','?')} | "
                  f"{m.get('currency','?')} | "
                  f"{m.get('exchange','?')} | "
                  f"{generate_health_banner(report)}[/dim]")
@@ -335,17 +392,18 @@ def print_cross_check_card(report: DataQualityReport):
 
     table = Table(title="🔍 数据交叉验证卡（请与富途对比）", box=box.ROUNDED, border_style="yellow")
     table.add_column("字段", style="cyan", width=14)
-    table.add_column("系统值（yfinance）", style="white", width=20)
+    table.add_column("行情字段", style="white", width=20)
     table.add_column("富途值（手动填入）", style="yellow", width=20)
     table.add_column("一致?", width=8)
 
     key_fields = ["数据日期", "收盘价(yf)", "实时价(yf)", "货币", "市场状态"]
     for f in key_fields:
         if f in card:
-            table.add_row(f, str(card[f]), "________", "⬜")
+            label = {"收盘价(yf)": "日线收盘", "实时价(yf)": "独立报价（如有）", "昨收(info)": "行情源昨收"}.get(f, f)
+            table.add_row(label, str(card[f]), "________", "⬜")
 
     console.print(table)
-    console.print("  [dim]💡 请打开富途牛牛，对比上述数值。如果一致 → 数据可信。如果不一致 → 查看上方告警。[/dim]")
+    console.print("  [dim]核对时请对齐标的、日期、货币和复权口径。字段一致仅能说明本次对照相符。[/dim]")
 
 
 # 兼容旧接口

@@ -8,10 +8,13 @@
 """
 
 import pandas as pd
-import numpy as np
 import time
 import random
+import sys
 from datetime import datetime, timedelta
+
+
+BAR_FIELDS = ["open", "high", "low", "close", "volume"]
 
 
 def detect_market(symbol: str) -> str:
@@ -42,7 +45,7 @@ def _fetch_yfinance(symbol: str, period: str = "6mo") -> pd.DataFrame:
     ticker = yf.Ticker(symbol)
     for attempt in range(3):
         try:
-            df = ticker.history(period=period, interval="1d")
+            df = ticker.history(period=period, interval="1d", keepna=True)
             break
         except YFRateLimitError:
             delay = 15 * (2 ** attempt) + random.uniform(0, 5)
@@ -54,53 +57,26 @@ def _fetch_yfinance(symbol: str, period: str = "6mo") -> pd.DataFrame:
     if df.empty:
         raise ValueError(f"{symbol}: yfinance 返回空数据")
 
-    # 列名标准化
-    rename = {}
-    for col in df.columns:
-        cl = col.lower()
-        if "open" in cl: rename[col] = "open"
-        elif "high" in cl: rename[col] = "high"
-        elif "low" in cl: rename[col] = "low"
-        elif "close" in cl and "adj" not in cl: rename[col] = "close"
-        elif "volume" in cl: rename[col] = "volume"
-    df.rename(columns=rename, inplace=True)
-
-    # NaN 处理 & 时区
-    if df["close"].isna().any():
-        last_idx = df.index[-1]
-        if pd.isna(df.at[last_idx, "close"]):
-            try:
-                info = ticker.info
-                lp = info.get("regularMarketPrice") or info.get("currentPrice")
-                if lp:
-                    df.at[last_idx, "close"] = float(lp)
-                    if pd.isna(df.at[last_idx, "open"]):
-                        df.at[last_idx, "open"] = float(info.get("regularMarketOpen", lp))
-                        df.at[last_idx, "high"] = float(info.get("regularMarketDayHigh", lp))
-                        df.at[last_idx, "low"] = float(info.get("regularMarketDayLow", lp))
-            except Exception:
-                pass
-    df = df[df["close"].notna()].copy()
-
-    if df.index.tz is not None:
-        df.index = df.index.tz_localize(None)
-
-    return df[["open", "high", "low", "close", "volume"]]
+    # The validator needs every provider row and its original session timestamp.
+    return df.rename(columns=str.lower).filter(items=BAR_FIELDS)
 
 
 def _fetch_akshare(symbol: str, market: str, lookback_days: int = 180) -> pd.DataFrame:
     """akshare 获取 A 股/港股 K 线数据 —— 用子进程隔离代理"""
-    import subprocess, json, os, tempfile
+    import subprocess, json, os
 
     code = symbol.upper().replace(".SS", "").replace(".SZ", "").replace(".HK", "")
-    start = (datetime.now() - timedelta(days=lookback_days)).strftime("%Y%m%d")
-    end = datetime.now().strftime("%Y%m%d")
+    if market == "hk":
+        code = code.zfill(5)
+    today = datetime.now().date()
+    start = (today - timedelta(days=lookback_days)).strftime("%Y%m%d")
+    end = today.strftime("%Y%m%d")
     adjust = "qfq"
     market_type = "cn" if market == "cn" else "hk"
     _exch = "sh" if ".SS" in symbol.upper() else ("sz" if ".SZ" in symbol.upper() else "")
 
     script = f'''
-import os, json, warnings
+import os, sys, json, warnings
 warnings.filterwarnings("ignore")
 for k in list(os.environ.keys()):
     if "proxy" in k.lower(): os.environ.pop(k, None)
@@ -109,7 +85,7 @@ os.environ["no_proxy"]="*"
 import akshare as ak
 import pandas as pd
 
-code = "{code}"
+code = sys.argv[1]
 start = "{start}"
 end = "{end}"
 market_type = "{market_type}"
@@ -117,33 +93,27 @@ market_type = "{market_type}"
 df = None
 # Try primary: eastmoney API
 _fn = ak.stock_zh_a_hist if market_type=="cn" else ak.stock_hk_hist
-for _try in range(2):
+for _ in range(2):
     try:
         df = _fn(symbol=code, period="daily", start_date=start, end_date=end, adjust="{adjust}")
         if df is not None and not df.empty: break
     except Exception: pass
-    from datetime import datetime as _dt, timedelta as _td
-    end=(_dt.now()-_td(days=365*(_try+1))).strftime("%Y%m%d")
-    start=(_dt.now()-_td(days=365*(_try+1)+int("{lookback_days}"))).strftime("%Y%m%d")
 # Fallback: sina API for CN
 _ex="{_exch}"
 if (df is None or df.empty) and market_type=="cn" and _ex:
     try:
         df=ak.stock_zh_a_daily(symbol=_ex+code,adjust="{adjust}")
         if df is not None and not df.empty:
-            from datetime import datetime as _dt, timedelta as _td
             df["date"]=pd.to_datetime(df["date"])
-            df=df[df["date"]>=_dt.now()-_td(days=int("{lookback_days}"))].copy()
+            df=df[df["date"]>=pd.Timestamp(start)].copy()
     except Exception: pass
 # Fallback: sina API for HK
 if (df is None or df.empty) and market_type=="hk":
     try:
-        _hkcode=code.zfill(5)
-        df=ak.stock_hk_daily(symbol=_hkcode,adjust="{adjust}")
+        df=ak.stock_hk_daily(symbol=code,adjust="{adjust}")
         if df is not None and not df.empty:
-            from datetime import datetime as _dt, timedelta as _td
             df["date"]=pd.to_datetime(df["date"])
-            df=df[df["date"]>=_dt.now()-_td(days=int("{lookback_days}"))].copy()
+            df=df[df["date"]>=pd.Timestamp(start)].copy()
     except Exception: pass
 
 if df is None or df.empty:
@@ -151,20 +121,21 @@ if df is None or df.empty:
 else:
     # 标准化列名
     df.rename(columns={{"日期":"date","开盘":"open","收盘":"close","最高":"high","最低":"low","成交量":"volume"}}, inplace=True)
-    df["date"] = df["date"].astype(str)
-    print(df[["date","open","high","low","close","volume"]].to_json(orient="records"))
+    if "date" in df:
+        df["date"] = df["date"].astype(str)
+    print(df.filter(items={["date", *BAR_FIELDS]!r}).to_json(orient="records"))
 '''
 
     try:
         result = subprocess.run(
-            ["/opt/homebrew/bin/python3.12", "-c", script],
+            [sys.executable, "-c", script, code],
             capture_output=True, text=True, timeout=60,
             env={k:v for k,v in os.environ.items() if "proxy" not in k.lower()}
         )
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"{symbol}: akshare 数据获取超时(60s)，请检查网络")
     except FileNotFoundError:
-        raise RuntimeError(f"找不到 Python 解释器: /opt/homebrew/bin/python3.12")
+        raise RuntimeError(f"找不到 Python 解释器: {sys.executable}")
 
     if result.returncode != 0:
         stderr = result.stderr.strip()
@@ -189,17 +160,14 @@ else:
     if df.empty:
         raise RuntimeError(f"{symbol}: 数据为空")
 
-    df["date"] = pd.to_datetime(df["date"])
-    df.set_index("date", inplace=True)
-
-    for c in ["open", "high", "low", "close", "volume"]:
-        if c not in df.columns:
-            df[c] = np.nan
-
-    df = df[["open", "high", "low", "close", "volume"]].astype(float)
-    df.dropna(subset=["close"], inplace=True)
-
-    return df
+    if "date" in df:
+        df = df.set_index("date")
+        try:
+            df.index = pd.to_datetime(df.index, format="mixed")
+        except (TypeError, ValueError):
+            # Keep malformed dates so quality checks can identify the failure.
+            pass
+    return df.filter(items=BAR_FIELDS)
 
 
 def fetch_stock_data_multi(symbol: str, period: str = "6mo") -> pd.DataFrame:
@@ -227,9 +195,6 @@ def fetch_stock_data_multi(symbol: str, period: str = "6mo") -> pd.DataFrame:
     if df.empty:
         raise ValueError(f"{symbol}: 无有效数据")
 
-    cur = "¥" if market == "cn" else ("HK$" if market == "hk" else "$")
-    d0 = df.index[0].strftime('%Y-%m-%d') if hasattr(df.index[0], 'strftime') else str(df.index[0])[:10]
-    d1 = df.index[-1].strftime('%Y-%m-%d') if hasattr(df.index[-1], 'strftime') else str(df.index[-1])[:10]
-    print(f"  ✓ {symbol} [{source}] {len(df)}行, {d0} → {d1}, 最新 {cur}{float(df['close'].iloc[-1]):.2f}")
+    print(f"  {symbol} [{source}] 收到 {len(df)} 行日线，待校验")
 
     return df

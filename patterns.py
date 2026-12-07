@@ -5,6 +5,7 @@ K 线形态识别模块
 """
 
 import pandas as pd
+from indicators import compare_indicator
 import numpy as np
 
 
@@ -131,7 +132,7 @@ def detect_three_crows(df: pd.DataFrame, idx: int) -> dict | None:
     ]
 
     if all(conditions):
-        return {"name": "三只乌鸦（强烈卖出）", "type": "bearish", "weight": 3}
+        return {"name": "三只乌鸦", "type": "bearish", "weight": 3}
     return None
 
 
@@ -155,7 +156,7 @@ def detect_three_soldiers(df: pd.DataFrame, idx: int) -> dict | None:
     ]
 
     if all(conditions):
-        return {"name": "三白兵（强烈买入）", "type": "bullish", "weight": 3}
+        return {"name": "三白兵", "type": "bullish", "weight": 3}
     return None
 
 
@@ -179,9 +180,10 @@ def detect_doji(df: pd.DataFrame, idx: int) -> dict | None:
             # 看趋势方向
             if idx >= 5:
                 prev_avg = df["close"].iloc[idx - 5:idx].mean()
-                if row["close"] > prev_avg:
+                side = compare_indicator(row["close"], prev_avg)
+                if side > 0:
                     return {"name": "高位十字星（警惕变盘）", "type": "bearish", "weight": 1}
-                else:
+                elif side < 0:
                     return {"name": "低位十字星（可能反转）", "type": "bullish", "weight": 1}
     return None
 

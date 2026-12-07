@@ -1,13 +1,14 @@
 """
 信号检测模块
 ============
-根据已计算的指标，识别各类买入/卖出信号。
+根据已计算的指标识别技术规则方向。
 每个信号有：名称、方向(bullish/bearish)、严重程度(weight 1-4)。
 """
 
 import numpy as np
 import pandas as pd
 from scipy.signal import argrelextrema
+from indicators import compare_indicator
 from config import DIVERGENCE_LOOKBACK, DIVERGENCE_MIN_DIST
 
 
@@ -35,32 +36,31 @@ def check_ma_signals(df: pd.DataFrame, idx: int) -> list[dict]:
                 pd.notna(prev["MA5"]) and pd.notna(prev["MA20"])):
             signals.append({"name": "MA5 下穿 MA20（死叉）", "type": "bearish", "weight": 3})
 
-    # 2. 价格 vs MA50
-    if pd.notna(row.get("MA50")):
-        if row["close"] > row["MA50"]:
-            signals.append({"name": "股价在 MA50 上方（中期多头）", "type": "bullish", "weight": 1})
-        else:
-            signals.append({"name": "股价跌破 MA50（中期转弱）", "type": "bearish", "weight": 3})
-
-    # 3. 价格 vs MA200
-    if pd.notna(row.get("MA200")):
-        if row["close"] > row["MA200"]:
-            signals.append({"name": "股价在 MA200 上方（长期多头）", "type": "bullish", "weight": 1})
-        else:
-            signals.append({"name": "股价跌破 MA200（牛熊分界线）", "type": "bearish", "weight": 4})
+    # 当日价格的位置只描述相对均线的方向。
+    for column, below_weight in [("MA50", 3), ("MA200", 4)]:
+        if pd.notna(row.get(column)):
+            side = compare_indicator(row["close"], row[column])
+            if side > 0:
+                signals.append({"name": f"股价在 {column} 上方", "type": "bullish", "weight": 1})
+            elif side < 0:
+                signals.append({"name": f"股价在 {column} 下方", "type": "bearish", "weight": below_weight})
 
     # 4. 均线排列
     if pd.notna(row.get("MA5")) and pd.notna(row.get("MA20")) and pd.notna(row.get("MA50")):
-        if row["MA5"] > row["MA20"] > row["MA50"]:
+        short = compare_indicator(row["MA5"], row["MA20"])
+        medium = compare_indicator(row["MA20"], row["MA50"])
+        if short > 0 and medium > 0:
             signals.append({"name": "均线多头排列（强势）", "type": "bullish", "weight": 2})
-        elif row["MA5"] < row["MA20"] < row["MA50"]:
+        elif short < 0 and medium < 0:
             signals.append({"name": "均线空头排列（弱势）", "type": "bearish", "weight": 2})
 
-    # 5. 放量跌破 MA20
-    if idx >= 0 and pd.notna(row.get("MA20")):
-        if (row["close"] < row["MA20"] and
-                pd.notna(row.get("VOL_RATIO")) and row["VOL_RATIO"] > 1.5):
-            signals.append({"name": "放量跌破 MA20（危险信号）", "type": "bearish", "weight": 3})
+    # 与量价规则共享当日成交量；真实穿越作为事件背景。
+    if idx >= 1 and pd.notna(row.get("MA20")) and pd.notna(row.get("VOL_RATIO")):
+        prev = df.iloc[idx - 1]
+        if (pd.notna(prev.get("MA20")) and row["VOL_RATIO"] > 1.5
+                and compare_indicator(prev["close"], prev["MA20"]) >= 0
+                and compare_indicator(row["close"], row["MA20"]) < 0):
+            signals.append({"name": "放量跌破 MA20", "type": "neutral", "weight": 0})
 
     return signals
 
@@ -90,9 +90,10 @@ def check_boll_signals(df: pd.DataFrame, idx: int) -> list[dict]:
 
     # 中轨支撑/压力
     if pd.notna(row.get("BOLL_MID")):
-        if row["close"] > row["BOLL_MID"]:
+        side = compare_indicator(row["close"], row["BOLL_MID"])
+        if side > 0:
             signals.append({"name": "股价在布林中轨上方", "type": "bullish", "weight": 0})
-        else:
+        elif side < 0:
             signals.append({"name": "股价在布林中轨下方", "type": "bearish", "weight": 1})
 
     # 带宽收窄 = 变盘前兆
@@ -160,7 +161,7 @@ def check_macd_signals(df: pd.DataFrame, idx: int) -> list[dict]:
         if (pd.notna(prev.get("DIF")) and pd.notna(prev.get("DEA")) and
                 prev["DIF"] <= prev["DEA"] and row["DIF"] > row["DEA"]):
             if row["DIF"] > 0:
-                signals.append({"name": "MACD 零轴上方金叉（强势做多）", "type": "bullish", "weight": 3})
+                signals.append({"name": "MACD 零轴上方金叉", "type": "bullish", "weight": 3})
             else:
                 signals.append({"name": "MACD 零轴下方金叉（反弹信号）", "type": "bullish", "weight": 2})
         elif (pd.notna(prev.get("DIF")) and pd.notna(prev.get("DEA")) and
@@ -171,9 +172,10 @@ def check_macd_signals(df: pd.DataFrame, idx: int) -> list[dict]:
                 signals.append({"name": "MACD 零轴上方死叉（趋势转弱）", "type": "bearish", "weight": 3})
 
     # 2. 零轴位置
-    if row["DIF"] > 0:
+    side = compare_indicator(row["DIF"], 0.0)
+    if side > 0:
         signals.append({"name": "MACD 零轴上方（多头市场）", "type": "bullish", "weight": 0})
-    else:
+    elif side < 0:
         signals.append({"name": "MACD 零轴下方（空头市场）", "type": "bearish", "weight": 1})
 
     # 3. 红柱持续缩短（多头动能衰竭）
@@ -227,13 +229,13 @@ def check_kdj_signals(df: pd.DataFrame, idx: int) -> list[dict]:
         if (pd.notna(prev.get("K")) and pd.notna(prev.get("D")) and
                 prev["K"] <= prev["D"] and row["K"] > row["D"]):
             if k < 30:
-                signals.append({"name": "KDJ 低位金叉（买入信号）", "type": "bullish", "weight": 2})
+                signals.append({"name": "KDJ 低位金叉", "type": "bullish", "weight": 2})
             else:
                 signals.append({"name": "KDJ 金叉", "type": "bullish", "weight": 1})
         elif (pd.notna(prev.get("K")) and pd.notna(prev.get("D")) and
                 prev["K"] >= prev["D"] and row["K"] < row["D"]):
             if k > 70:
-                signals.append({"name": "KDJ 高位死叉（卖出信号）", "type": "bearish", "weight": 3})
+                signals.append({"name": "KDJ 高位死叉", "type": "bearish", "weight": 3})
             else:
                 signals.append({"name": "KDJ 死叉", "type": "bearish", "weight": 1})
 
@@ -262,7 +264,9 @@ def check_volume_signals(df: pd.DataFrame, idx: int) -> list[dict]:
     vol_ratio = row["VOL_RATIO"]
 
     # 量价配合
-    if price_change > 0.02 and vol_ratio > 1.5:
+    if vol_ratio > 3 and price_change < 0:
+        signals.append({"name": "超高量比下跌", "type": "bearish", "weight": 4})
+    elif price_change > 0.02 and vol_ratio > 1.5:
         signals.append({"name": "放量上涨（健康上涨）", "type": "bullish", "weight": 2})
     elif price_change > 0.01 and vol_ratio < 0.7:
         signals.append({"name": "缩量上涨（量价背离，涨势不牢）", "type": "bearish", "weight": 2})
@@ -271,12 +275,9 @@ def check_volume_signals(df: pd.DataFrame, idx: int) -> list[dict]:
     elif price_change < -0.02 and vol_ratio < 0.7:
         signals.append({"name": "缩量下跌（抛压减轻）", "type": "bullish", "weight": 1})
 
-    # 天量天价
-    if vol_ratio > 3.0:
-        if price_change > 0:
-            signals.append({"name": "天量！关注是否天价", "type": "bearish", "weight": 2})
-        else:
-            signals.append({"name": "天量下跌（极度危险）", "type": "bearish", "weight": 4})
+    # 已由上方价量规则计分，异常成交量另作背景提示。
+    if vol_ratio > 3 and price_change >= 0:
+        signals.append({"name": "量比超过 3", "type": "neutral", "weight": 0})
 
     # 高位滞涨（连续几天小涨但量越来越小）
     if idx >= 4:
@@ -314,8 +315,8 @@ def detect_divergence(df: pd.DataFrame, idx: int,
     """
     检测顶背离/底背离。
 
-    顶背离：股价创新高，但指标不创新高 → 卖出信号
-    底背离：股价创新低，但指标不创新低 → 买入信号
+    顶背离：股价创新高，但指标不创新高
+    底背离：股价创新低，但指标不创新低
 
     参数:
         df: 全量数据
@@ -353,7 +354,7 @@ def detect_divergence(df: pd.DataFrame, idx: int,
                 # 顶背离：价格创新高 + 指标不创新高
                 if p2_val > p1_val and i2_val < i1_val:
                     return {
-                        "name": f"{indicator_col} 顶背离（股价新高，指标未新高 → 卖出信号）",
+                        "name": f"{indicator_col} 顶背离（股价新高，指标未新高）",
                         "type": "bearish",
                         "weight": 4
                     }
@@ -371,7 +372,7 @@ def detect_divergence(df: pd.DataFrame, idx: int,
                 # 底背离：价格创新低 + 指标不创新低
                 if p2_val < p1_val and i2_val > i1_val:
                     return {
-                        "name": f"{indicator_col} 底背离（股价新低，指标未新低 → 买入信号）",
+                        "name": f"{indicator_col} 底背离（股价新低，指标未新低）",
                         "type": "bullish",
                         "weight": 4
                     }

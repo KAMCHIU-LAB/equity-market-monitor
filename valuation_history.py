@@ -1,91 +1,114 @@
-"""
-历史估值分析模块
-================
-拉取 5 年数据，计算 PE/PS 的历史分位和 PE Band，
-回答"当前估值在历史上处于什么位置"。
-"""
+"""Daily close-price percentiles and the latest provider-supplied PE snapshot."""
 
-import yfinance as yf
-import pandas as pd
 import numpy as np
+import pandas as pd
+import yfinance as yf
+from fundamentals import _safe_float
 
 
-def get_historical_valuation(symbol: str) -> dict:
-    """
-    获取历史估值数据并计算当前分位。
-
-    方法:
-    - 用 yfinance 拉 5 年日线
-    - 计算每日的 PE（市值/TTM盈利，但 yfinance 不直接提供历史 PE）
-    - 替代方案：从 quarterly financials 提取历史 EPS，计算历史 PE 带
-    - 最终方案：拉 5 年价格数据 + info 中的当前估值，至少给出价格分位
-
-    返回:
-        {
-            "current_price": float,
-            "price_percentile_1y": float,   # 1年价格分位
-            "price_percentile_3y": float,   # 3年价格分位
-            "price_percentile_5y": float,   # 5年价格分位
-            "price_vs_ma200": float,        # 价格 vs MA200 (%)
-            "current_pe": float,            # 当前 PE
-            "pe_estimate": str,             # PE 估值判断
-            "signals": [...],
-        }
-    """
-    ticker = yf.Ticker(symbol)
-    info = ticker.info or {}
-
-    current_pe = info.get("trailingPE")
-    forward_pe = info.get("forwardPE")
-    current_price = info.get("regularMarketPrice") or info.get("currentPrice")
-    if not current_price:
-        # fallback: 从历史数据取
-        try:
-            hist = ticker.history(period="5d")
-            current_price = float(hist["Close"].dropna().iloc[-1])
-        except Exception:
-            current_price = None
-
-    result = {
-        "current_price": round(current_price, 2) if current_price else None,
-        "current_pe": round(current_pe, 1) if current_pe else None,
-        "forward_pe": round(forward_pe, 1) if forward_pe else None,
-        "price_percentile_1y": None,
-        "price_percentile_3y": None,
-        "price_percentile_5y": None,
-        "price_vs_ma200": None,
-        "pe_assessment": None,
-        "signals": [],
+def _empty_result():
+    return {
+        "current_price": None, "current_pe": None, "forward_pe": None, "history_as_of": None,
+        "price_percentile_1y": None, "price_percentile_3y": None, "price_percentile_5y": None,
+        "price_vs_ma200": None, "pe_assessment": None, "signals": [],
     }
 
-    # 拉 5 年价格数据
+
+def _daily_closes(close):
+    """Use one positive, finite weekday close per dated observation."""
+    dates = pd.DatetimeIndex(pd.to_datetime(close.index, errors="coerce"))
+    if dates.tz is not None:
+        dates = dates.tz_localize(None)  # provider labels are exchange-local dates
+    prices = pd.to_numeric(close, errors="coerce").set_axis(dates.normalize())
+    valid = (prices.notna() & np.isfinite(prices) & prices.gt(0)
+             & prices.index.notna() & (prices.index.weekday < 5)
+             & ~prices.index.duplicated(keep=False))
+    return prices.loc[valid].sort_index()
+
+
+def _window_percentile(closes, years):
+    """Allow a 14-day anniversary holiday, >=200 daily bars per year and no gap >21 days."""
+    end = closes.index[-1]
+    start = end - pd.DateOffset(years=years)
+    window = closes.loc[start:]
+    if window.index[0] > start + pd.Timedelta(days=14):
+        return None
+    if window.index.to_series().diff().max() > pd.Timedelta(days=21):
+        return None
+    for offset in range(years):
+        upper = end - pd.DateOffset(years=offset)
+        lower = end - pd.DateOffset(years=offset + 1)
+        if ((window.index > lower) & (window.index <= upper)).sum() < 200:
+            return None
+    prior = window.iloc[:-1]
+    current = window.iloc[-1]
+    return round(float(100 * (prior.lt(current).sum() + 0.5 * prior.eq(current).sum()) / len(prior)), 1)
+
+
+def _add_history(result, close, horizons, as_of=None):
+    closes = _daily_closes(close)
+    signals = result["signals"]
+    if as_of is not None:
+        # Caller supplies an exchange-local session label, not a wall-clock quote time.
+        session = pd.Timestamp(as_of).tz_localize(None).normalize()
+        closes = closes.loc[:session]
+        if closes.empty or closes.index[-1] != session:
+            last = str(closes.index[-1].date()) if not closes.empty else "无"
+            signals.append({"name": f"缺少已确认交易日 {session.date()} 的估值收盘，最近记录 {last}",
+                            "type": "neutral", "weight": 0})
+            return 0
+    if closes.empty:
+        signals.append({"name": "无可用日期和收盘价", "type": "neutral", "weight": 0})
+        return 0
+
+    current = float(closes.iloc[-1])
+    result["current_price"] = round(current, 2)
+    result["history_as_of"] = closes.index[-1].date().isoformat()
+    missing = []
+    for years in horizons:
+        pct = _window_percentile(closes, years)
+        result[f"price_percentile_{years}y"] = pct
+        if pct is None:
+            missing.append(str(years))
+    if missing:
+        signals.append({"name": f"{'、'.join(missing)} 年价格分位覆盖不足",
+                        "type": "neutral", "weight": 0})
+
+    years = horizons[-1]
+    pct = result[f"price_percentile_{years}y"]
+    if pct is not None and pct > 90:
+        signals.append({"name": f"{years}年价格分位 {pct}%（接近历史高位）", "type": "bearish", "weight": 1})
+    elif pct is not None and pct < 20:
+        signals.append({"name": f"{years}年价格分位 {pct}%（接近历史低位）", "type": "bullish", "weight": 2})
+
+    last_200 = closes.tail(200)
+    if len(last_200) == 200 and last_200.index.to_series().diff().max() <= pd.Timedelta(days=21):
+        dev = round(100 * (current / float(last_200.mean()) - 1), 1)
+        result["price_vs_ma200"] = dev
+        if dev > 30:
+            signals.append({"name": f"价格高于 MA200 {dev:.0f}%（大幅偏离均值）",
+                            "type": "bearish", "weight": 2})
+        elif dev < -20:
+            signals.append({"name": f"价格低于 MA200 {abs(dev):.0f}%", "type": "bullish", "weight": 2})
+    return len(closes)
+
+
+def get_historical_valuation(symbol: str, *, as_of=None) -> dict:
+    """Value closing history on the specified session; PE fields are current provider snapshots."""
+    ticker = yf.Ticker(symbol)
+    info = ticker.info or {}
+    current_pe = _safe_float(info, "trailingPE")
+    forward_pe = _safe_float(info, "forwardPE")
+    quoted_price = _safe_float(info, "regularMarketPrice", "currentPrice")
+    result = _empty_result()
+    result["current_pe"] = round(current_pe, 1) if current_pe is not None else None
+    result["forward_pe"] = round(forward_pe, 1) if forward_pe is not None else None
+    result["current_price"] = round(quoted_price, 2) if quoted_price is not None and quoted_price > 0 else None
+
     try:
-        df_5y = ticker.history(period="5y")
-        if df_5y.empty or len(df_5y) < 200:
-            result["signals"].append({"name": "历史数据不足（<200天），无法计算分位", "type": "neutral", "weight": 0})
-            return result
-
-        df_5y = df_5y[df_5y["Close"].notna()]
-
-        # 价格分位
-        close_series = df_5y["Close"]
-        now = pd.Timestamp.now(tz=df_5y.index.tz) if df_5y.index.tz else pd.Timestamp.now()
-
-        for period_name, period_months in [("1y", 12), ("3y", 36), ("5y", 60)]:
-            cutoff = now - pd.DateOffset(months=period_months)
-            period_data = close_series[close_series.index >= cutoff]
-            if len(period_data) >= 50 and current_price:
-                pct = (period_data < current_price).sum() / len(period_data) * 100
-                result[f"price_percentile_{period_name}"] = round(float(pct), 1)
-
-        # 价格 vs MA200
-        if len(close_series) >= 200:
-            ma200 = float(close_series.rolling(200).mean().iloc[-1])
-            if current_price and ma200 > 0:
-                result["price_vs_ma200"] = round((current_price - ma200) / ma200 * 100, 1)
-
-        # PE 估值判断
-        if current_pe:
+        history = ticker.history(period="5y")
+        count = _add_history(result, history.get("Close", pd.Series(dtype=float)), (1, 3, 5), as_of)
+        if count >= 200 and current_pe and current_pe > 0:
             if current_pe < 15:
                 result["pe_assessment"] = "低估值区间（PE < 15）"
                 result["signals"].append({"name": f"PE={current_pe:.0f} 处于绝对低估值区间", "type": "bullish", "weight": 2})
@@ -100,57 +123,19 @@ def get_historical_valuation(symbol: str) -> dict:
             else:
                 result["pe_assessment"] = "极高估值（PE > 50）"
                 result["signals"].append({"name": f"PE={current_pe:.0f} 估值极高", "type": "bearish", "weight": 2})
-
-        # 价格分位信号
-        if result.get("price_percentile_5y"):
-            pct = result["price_percentile_5y"]
-            if pct > 90:
-                result["signals"].append({"name": f"5年价格分位 {pct}%（接近历史高位）", "type": "bearish", "weight": 1})
-            elif pct < 20:
-                result["signals"].append({"name": f"5年价格分位 {pct}%（接近历史低位）", "type": "bullish", "weight": 2})
-
-        # MA200 偏离
-        if result.get("price_vs_ma200") is not None:
-            dev = result["price_vs_ma200"]
-            if dev > 30:
-                result["signals"].append({"name": f"价格高于 MA200 {dev:.0f}%（大幅偏离均值，警惕均值回归）", "type": "bearish", "weight": 2})
-            elif dev < -20:
-                result["signals"].append({"name": f"价格低于 MA200 {abs(dev):.0f}%（深度折价）", "type": "bullish", "weight": 2})
-
     except Exception as e:
         result["signals"].append({"name": f"历史估值计算异常: {e}", "type": "neutral", "weight": 0})
 
     if not result["signals"]:
-        result["signals"].append({"name": "历史估值数据正常", "type": "neutral", "weight": 0})
-
+        result["signals"].append({"name": "历史估值无方向信号", "type": "neutral", "weight": 0})
     return result
 
 
-def get_historical_valuation_cn_hk(symbol,market,df):
-    """CN/HK historical valuation using already-fetched DataFrame."""
-    result={"current_price":None,"current_pe":None,"forward_pe":None,
-        "price_percentile_1y":None,"price_percentile_3y":None,"price_percentile_5y":None,
-        "price_vs_ma200":None,"pe_assessment":None,"signals":[]}
-    if df is None or df.empty:
-        result["signals"].append({"name":"无历史数据","type":"neutral","weight":0})
-        return result
-    close=df["close"]
-    cur=float(close.iloc[-1])
-    result["current_price"]=round(cur,2)
-    now=pd.Timestamp.now()
-    for pn,pm in [("1y",12),("3y",36)]:
-        cutoff=now-pd.DateOffset(months=pm)
-        pdata=close[close.index>=cutoff]
-        if len(pdata)>=50:
-            result[f"price_percentile_{pn}"]=round(float((pdata<cur).sum()/len(pdata)*100),1)
-    if len(close)>=200:
-        ma200=float(close.rolling(200).mean().iloc[-1])
-        if ma200>0: result["price_vs_ma200"]=round((cur-ma200)/ma200*100,1)
-    p5y=result.get("price_percentile_3y")
-    if p5y and p5y>90: result["signals"].append({"name":f"3年价格分位{p5y}%（高位）","type":"bearish","weight":1})
-    elif p5y and p5y<20: result["signals"].append({"name":f"3年价格分位{p5y}%（低位）","type":"bullish","weight":2})
-    dev=result.get("price_vs_ma200")
-    if dev and dev>30: result["signals"].append({"name":f"价格高于MA200 {dev:.0f}%","type":"bearish","weight":2})
-    elif dev and dev<-20: result["signals"].append({"name":f"价格低于MA200 {abs(dev):.0f}%","type":"bullish","weight":2})
-    if not result["signals"]: result["signals"].append({"name":"历史估值数据正常","type":"neutral","weight":0})
+def get_historical_valuation_cn_hk(symbol, market, df):
+    """Compute supported 1- and 3-year price windows from the supplied daily history."""
+    result = _empty_result()
+    close = df.get("close", pd.Series(dtype=float)) if df is not None else pd.Series(dtype=float)
+    _add_history(result, close, (1, 3))
+    if not result["signals"]:
+        result["signals"].append({"name": "历史估值无方向信号", "type": "neutral", "weight": 0})
     return result

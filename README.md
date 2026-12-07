@@ -16,9 +16,11 @@ Scores are heuristic summaries, not calibrated probabilities or validated return
 
 ### Install
 
-Run these commands from the project root with Python 3.10+ (macOS / Linux):
+Use Python 3.10+ on macOS or Linux.
 
 ```bash
+git clone https://github.com/KAMCHIU-LAB/equity-market-monitor.git
+cd equity-market-monitor
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -55,9 +57,9 @@ python main.py --market-status         # market regime indicator
 python main.py --all                   # full analysis pipeline
 ```
 
-`--local` loads `.cache/<symbol>.csv` or generates synthetic prices when that file is absent. It skips external per-stock data; the result is a demo, not current market analysis. `--sector`, `--market-status`, and those stages of `--all` still require network access.
+`--local` reads `.cache/<symbol>.csv` or generates a synthetic sample if the file is absent. Both run without external per-stock inputs. Check `data_mode` in the output to distinguish provider data (`provider`), a local CSV (`local_csv`), and synthetic data (`synthetic`). The `local_csv` label also covers older files with no origin marker. Verify their source and adjustment convention before use. Use `--sector`, `--market-status` and `--all` with network access and without `--local`.
 
-`--json` formats results as JSON, but data-fetch and watchlist messages may also appear on stdout. Inspect the output before using it as a machine-readable stream. Report text uses Chinese labels. For example, `中性 / 观望` means neutral, and `强势上涨` means a strong uptrend. Use the [score bands](#score-to-label-mapping) to interpret the numeric `score` field.
+For per-stock JSON, inspect each symbol separately. A current score requires valid, sufficiently recent daily bars and at least 60 usable observations. The symbol reports `score_status=invalid_data` or `insufficient_history` and omits `score` when either check fails. A scored symbol reports `score_status=descriptive`. Use `bar_date`, `observed_at` and the individual `signal_votes` to check when it was observed and how the directional weights add up. Other symbols in the batch can still produce results. Read the [score bands](#score-to-label-mapping) and [`score_evidence`](analyzer.py) before comparing numbers.
 
 The default `watchlist.json`, `watchlist.txt`, and `.cache/` are gitignored. Custom watchlist filenames and exported reports are not automatically ignored; keep private holdings out of commits and shared output.
 
@@ -78,61 +80,52 @@ The default `watchlist.json`, `watchlist.txt`, and `.cache/` are gitignored. Cus
 
 ```mermaid
 flowchart LR
-    A1["watchlist.json\nor CLI args"] --> A2["ticker_alias.py\n216 name-code mappings"]
-    A2 --> B1["yfinance\nUS"]
-    A2 --> B2["akshare\nA-share / HK"]
-    B1 --> B3["multi_fetcher.py\nUnified OHLCV"]
-    B2 --> B3
-    B3 --> CHECK["Data Checks + Manual Review Card"]
-    CHECK -->|Valid bars| C["Indicators + Signal Analysis\nTechnical | Fundamental | Valuation\nSentiment | Options | Context | Levels"]
-    C --> D1["Composite Score\n0-100"]
-    D1 --> D2["Rich Terminal Report\nJSON Export | Alert Rules"]
-    CHECK --> D2
-    EXTRA["Sector Rotation + Market Regime\nSeparate reports"] --> D2
+    SYMBOLS["Watchlist or CLI symbols"] --> SOURCE["multi_fetcher.py or local_data.py"]
+    SOURCE --> CHECK["data_validator.py and main.py — OHLCV, date and history"]
+    CHECK -->|Eligible| RULES["Indicators and signals from available modules"]
+    RULES --> SCORE["analyzer.py — directional score and evidence"]
+    SCORE --> OUT["report.py terminal or main.py JSON"]
+    CHECK -->|Skipped symbol and reason| OUT
+    EXTRAS["Sector rotation and market regime"] --> EXTRAOUT["Separate market reports"]
 ```
 
 ## Scoring Model
 
 ### Composite Score
 
-[`calculate_composite_score`](analyzer.py) sums the weights of bullish and bearish signals:
+`direction-v2` summarizes the direction of the rules triggered by the available data. Technical indicators, fundamentals, historical valuation, news, options, market context and price levels can supply signals. A-share and Hong Kong news and options currently supply no directional signals. Offline mode evaluates technical and price-level inputs. [Scoring engine](analyzer.py)
 
-$$
-\text{Base score} = \operatorname{clip}_{0,100}\left(\operatorname{int}\left(50 + 3\left(\sum w_{bullish} - \sum w_{bearish}\right)\right)\right)
-$$
+Daily indicators use the report’s latest confirmed close. Historical price percentiles compare that close with earlier closes in the window. A window with insufficient coverage or a missing valuation close for the confirmed session gives no percentile or percentile vote. US relative strength compares the stock with SPY over 20 sessions or QQQ over five, using matching session dates throughout. Mainland China and Hong Kong stock reports show local index observations without casting a market-context vote. [Price percentiles](valuation_history.py) · [Market context](market_context.py)
 
-Each signal carries its own `weight`; neutral signals do not change the score. `full_analysis` collects signals from technical analysis, fundamentals, historical valuation, news sentiment, options, market comparison, and support/resistance analysis. Available coverage varies by market; A-share/HK news and options analysis currently return neutral placeholders.
+```
+raw_score = clip(int(50 + 3 × (bullish_weight − bearish_weight)), 0, 100)
+```
 
-The final score applies two further rules, in order:
-
-1. If both bullish and bearish signals have weights of at least 3, shrink the score toward 50: `int(50 + (base_score - 50) * 0.4)`.
-2. Apply the technical trend cap. The current `强势下跌` (strong downtrend) label caps the score at 45. The `震荡偏空` (bearish consolidation) label does not trigger that cap.
-
-The `DIMENSION_WEIGHTS` constant in `analyzer.py` is not used by this calculation. Data quality is attached to the report. Outputs from `sector_rotation.py` and `market_status.py` run as separate reports and do not feed the per-stock score in the current CLI; `market_context.py` contributes its own benchmark and market-environment signals.
+Each directional signal contributes its own weight. Neutral observations carry no directional vote. If both sides have at least one signal with weight ≥3, the report flags a strong conflict and keeps the directional tally. This also applies when both signals come from the same dimension. The strong-downtrend rule caps the final score at 45. The multiplier, cap and band boundaries are fixed heuristics. Sector rotation and market-regime readings have separate reports.
 
 ### Technical Trend Classification
 
-`analyze_trend` classifies direction separately from the signal score:
-
-| Check | Up / Down Votes |
-|-------|-----------------|
-| Close above / at or below MA50 | 2 / 2 |
-| MA50 change over 10 observations above +0.5% / below −0.5% | 1 / 1 |
-| MACD DIF above / at or below zero | 1 / 1 |
-
-Unavailable values are skipped. Up votes ≥3 produce `强势上涨`, then up votes ≥2 produce `震荡偏多`; otherwise down votes ≥3 produce `强势下跌`, down votes ≥2 produce `震荡偏空`, and the remainder produce `横盘震荡`. Bollinger mid-band position is displayed as supporting detail and adds no vote.
+A close above or below MA50 gives two votes to that side. A ten-observation change in MA50 above +0.5% or below −0.5% gives one vote. The MACD DIF sign can give one more. Equality casts no directional vote. The Bollinger mid-band adds context. A flat price series with a flat MA50 and zero DIF is classified as sideways. [Trend rules](analyzer.py)
 
 ### Score-to-Label Mapping
 
-| Score Range | Signal | Code |
-|:-----------:|--------|----------|
-| 80–100 | Strong Buy | `STRONG_BUY` |
-| 60–79 | Bullish | `BUY` |
-| 40–59 | Neutral | `HOLD` |
-| 20–39 | Bearish | `SELL` |
-| 0–19 | Strong Sell | `STRONG_SELL` |
+| Final score | Direction shown in the terminal | Direction code |
+| --- | --- | --- |
+| 80–100 | Strongly bullish · 强偏多 | `STRONG_BULLISH` |
+| 60–79 | Bullish · 偏多 | `BULLISH` |
+| 40–59 | Neutral · 中性 | `NEUTRAL` |
+| 20–39 | Bearish · 偏空 | `BEARISH` |
+| 0–19 | Strongly bearish · 强偏空 | `STRONG_BEARISH` |
 
-Thresholds come from `THRESHOLDS` in [`config.py`](config.py). These are rule labels, not validated trading outcomes.
+In per-symbol JSON, `score_evidence` gives the rule version, the weights on each side, `raw_score`, the conflict and trend-cap flags, and `directional_dimensions`. This list contains only dimensions with a nonzero directional contribution. In the same object, `field_coverage` distinguishes an observed field, missing data, an unrequested source and an unsupported source. The value 50 can arise from opposing weights balancing or from no directional votes. Use the two weights and dimension list to tell which occurred. `forecast_status` is `unvalidated`. Compare historical scores only after checking the rule version. Earlier releases used conflict shrinkage and trading-action labels. [Band thresholds](config.py)
+
+The later six-stock US replay made 131 directional calls. At 20 sessions it was correct on 49.62%, compared with 67.18% for always-up on the same calls. The forecast gate failed. The replay used technical signals and price levels. [Protocol](evaluation/protocol.md) · [Results by horizon](evaluation/score_replay.json) · [Forward observation log](evaluation/forward_observations.md)
+
+To collect the fixed six-stock US cohort, run the following from the project root. The local directory retains each symbol’s capture or rejection.
+
+```sh
+python -m evaluation.observe_cohort --directory "$HOME/equity-observations"
+```
 
 ## Sector Rotation Algorithm
 
@@ -265,7 +258,7 @@ A-Share:
 
 ### Data Review Card
 
-Daily bars are checked before scoring. An open or close outside the day's low–high range, a nonpositive or nonfinite price, or a missing, negative or nonfinite volume stops the affected symbol. The terminal gives the date and values. In `--json`, each validated symbol has a `data_quality` object with `status`, `errors`, `warnings` and `checks`. An input error omits that symbol's score.
+Scoring starts after daily-bar validation. The report checks required columns, finite positive prices, open and close inside the low–high range, volume and session dates. Invalid data or a clearly stale history produces an error for that symbol. Freshness uses the last expected completed session where the exchange calendar is covered, so a weekend or holiday can legitimately leave the previous close current. Outside calendar coverage, inspect the date and the stated uncertainty. If the provider includes an unfinished current-session row and the latest complete session can be verified, the report uses the complete bar, shows a warning and records the excluded row in `ignored_partial_bar`. Local CSV inputs go through validation as supplied. The terminal and per-symbol JSON retain the quality findings.
 
 Zero volume on a scheduled session or an unconfirmed date gives a warning. Flat bars on a confirmed closure or full-day suspension are identified in the report. A moving price on either is flagged. Indices can have no reported volume. The built-in weekday calendars cover US equities in 2026–2028 and mainland China and Hong Kong equities in 2026. A local CSV can supply `session_status` per row as `trading`, `closed` or `halted`. Outside calendar coverage, an unconfirmed weekday zero stays yellow. Run the offline regression tests with `python -m unittest discover -s tests`.
 
@@ -274,19 +267,14 @@ Displayed at the top of every report for manual comparison with a broker or anot
 | Field | Description |
 |-------|-------------|
 | Data Date | Last trading day of fetched data |
-| Close Price | Settlement price from data source |
-| Live Price | Real-time quote (may differ during pre/post market) |
+| Close Price | Last reported daily close |
+| Live Price | Provider quote when available |
 | Currency | USD / HKD / CNY |
 | Market State | PRE / POST / REGULAR |
 
 ### Composite Score
 
-```
-██████████████████░░   Visual score bar
-Score: 92/100          0-100, higher = more bullish
-Signal: Strong Buy     5 levels: Strong Buy / Bullish / Neutral / Bearish / Strong Sell
-Trend:  Bullish        Triple confirmation: price vs MA + MA slope + MACD
-```
+Example interpretation of a 50-point observation. If `bullish_weight` and `bearish_weight` are both zero and `directional_dimensions` is empty, the rules cast no directional votes. If both weights are six, the votes offset. The same number has different supporting observations. In both cases `forecast_status` is `unvalidated`.
 
 ### Key Levels
 
@@ -336,7 +324,7 @@ python3 main.py --all
 ```
 equity-market-monitor/
 ├── main.py                # Entry point, CLI argument parsing
-├── config.py              # Indicator parameters, recommendation thresholds
+├── config.py              # Indicator parameters and direction bands
 ├── watchlist.json         # Watchlist configuration (gitignored)
 ├── watchlist.example.json # Watchlist template
 ├── watchlist_loader.py    # Watchlist loader (JSON/TXT + alias resolution)

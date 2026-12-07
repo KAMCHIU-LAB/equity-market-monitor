@@ -1,0 +1,56 @@
+# 个股方向分的前向观察
+
+在行情报告生成时保存观察，再使用随后发生的价格核对方向。观察覆盖由操作者预先选定的美国交易所上市股票或 ETF。固定股票名单和采集频率，并保留接口失败、漏采、退市和停牌的记录。手动选样的结果仅描述实际入账的样本。
+
+## 记录与状态
+
+从仓库根目录手动采集固定六标的时，优先使用以下命令。每次运行会记录各标的的入账或拒绝理由以及总数。请将观察目录和供应商价格快照保存在仓库之外的私人目录。
+
+```sh
+python -m evaluation.observe_cohort --directory "$HOME/equity-observations"
+python -m evaluation.forward_observations status --db "$HOME/equity-observations/direction-v2.sqlite3"
+```
+
+需要记录自选标的时，使用以下命令。`--symbol` 可重复使用，目标目录须已创建。
+
+```sh
+python main.py -s AAPL SPY --json | python -m evaluation.forward_observations capture --db "$HOME/equity-observations/custom.sqlite3" --report - --symbol AAPL --symbol SPY
+python -m evaluation.forward_observations status --db "$HOME/equity-observations/custom.sqlite3"
+```
+
+示例从标准输入读取报告，也可使用 `--report 报告文件路径`。每个标的必须来自真实接口，具有成功计算的 `direction-v2` 描述分与完整的投票、字段覆盖和数据质量结果。账本保存 `ok` 或 `warning` 质量状态，具体警告可在原始报告中核对。每次自选采集在单一数据库事务内执行，任一标的不合格，整个批次保持原状。
+
+记录端从本机 UTC 时钟取得时间。报告时间须处于此前十分钟内。日线必须是报告生成和入账时均已发布的最新常规交易日日线，按收市后 30 分钟判断。盘中接口若附有当日尚未收盘的日线，主程序在核实上一已完成交易日且通过行情复验时会排除当日记录，在 `ignored_partial_bar` 中保存排除日期。账本可接受该笔带警告的报告，但仍核对报告及入账两时点的最新已发布日线；若无法核实，须在日线发布后重新取数。交易日及提前收盘时间沿用项目内已核对的 2026–2028 年美股日历。 [美股交易日历](../index_market_sessions.py)
+
+第一笔可执行价格取严格晚于入账时间的首个常规交易日开盘价。在开盘时刻或盘中入账，起算点是下一交易日开盘。每个规则版本、标的和行情日只能记录一条，每个版本和标的对应同一可执行开盘也只能记录一条。在捕获时限内重试完全相同的报告时计为 `identical`。不同报告争用同一条目时，命令会报错。
+
+SQLite 保存报告时间、入账时间、行情日、预定开盘日、分数、多空权重、规则版本、覆盖明细、质量状态和整条报告的 SHA-256。账本使用本机时钟和本地文件权限。第三方独立核验需另行保存原始报告、提供方快照和可信时间记录。
+
+## 用后续价格结算
+
+准备 UTF-8 CSV，列为 `symbol,date,open,close`。日期为美东常规交易日，整个文件应处于日历覆盖期内。同一标的和日期只能出现一次。开盘、收盘必须采用同一供应商、同一币种（USD）、同一拆股调整基准，口径为价格回报，不计分红。若带有 `high,low,volume` 列，程序还会核对价格范围和成交量。缺乏可核对的调整依据时，保留为待结算。
+
+清单 `prices-manifest.json` 保存价格快照的指纹与来源。按实际来源填写 `source` 和 `adjustment_evidence`，然后用 `shasum -a 256 prices.csv` 获取 CSV 文件的 SHA-256。
+
+```json
+{
+  "source": "<供应商、数据版本或可复核的快照出处>",
+  "adjustment_evidence": "<供应商关于开盘和收盘同口径处理拆股的说明或处理记录>",
+  "csv_sha256": "<prices.csv 的 SHA-256>",
+  "price_basis": "split_adjusted_ohlc",
+  "session": "regular",
+  "currency": "USD"
+}
+```
+
+```sh
+python -m evaluation.forward_observations settle --db "$HOME/equity-observations/direction-v2.sqlite3" --prices prices.csv --manifest prices-manifest.json
+```
+
+每个观察分别追踪第 1、5、20 个交易日收盘相对首个可执行开盘的涨跌。该周期内的每个交易日都要有可用价格，最后一个交易日须已完成并经过 30 分钟发布等待期。窗口未到期记为 `pending`，到期但缺少价格记为 `awaiting_prices`。缺少股票交易记录、临时停市等情况会列出缺失日期。已结算窗口不可覆盖；若后续快照改变了已用价格，程序报告冲突并回滚该批次。供应商整套历史基准调整时，请保留原快照和修订说明。
+
+## 对照指标
+
+分数 ≥60 判涨，<40 判跌。中间档单列为 `neutral`。有方向但实际涨跌为零的样本单列为 `flat_called`。其余有方向且已结算的样本计入 `paired`。报告分别列出偏多、偏空次数，方向判断命中数以及同一批样本上恒判上涨的命中数。命中率使用同一分母。
+
+结果始终带 `forecast_status=unvalidated`。同一标的相邻日期可能共享未来价格窗口，多只股票也可能同向波动。扩大样本量不自动提供独立验证或交易收益证据。该入口仅记录与结算，数据获取、授权来源和采集时段由操作者决定。

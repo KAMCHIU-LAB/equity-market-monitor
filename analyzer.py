@@ -1,26 +1,12 @@
 """
 多维综合分析模块
 =================
-融合六大维度：技术面、基本面、新闻情绪、期权资金、市场背景、关键价位，
-输出统一的综合评分和场景化操作建议。
+汇总各维度的规则方向、冲突及指标快照。
 """
 
-import numpy as np
 import pandas as pd
 from config import THRESHOLDS
-
-
-# ============================================================
-# 维度权重（总和 1.0）
-# ============================================================
-DIMENSION_WEIGHTS = {
-    "technical": 0.30,     # 技术面（MA/BOLL/RSI/MACD/KDJ/K线）
-    "fundamental": 0.25,   # 基本面（估值/增长/盈利/分析师）
-    "sentiment": 0.15,     # 新闻情绪
-    "options": 0.10,       # 期权资金流
-    "context": 0.10,       # 市场背景（大盘/板块）
-    "levels": 0.10,        # 关键价位（支撑/阻力/盈亏比）
-}
+from indicators import compare_indicator
 
 
 def calculate_composite_score(all_signals: list[dict]) -> dict:
@@ -54,23 +40,22 @@ def calculate_composite_score(all_signals: list[dict]) -> dict:
 
 
 def get_recommendation(score: int) -> tuple[str, str, str]:
-    """评分 → 建议"""
+    """描述性多空区间"""
     if score >= THRESHOLDS["strong_buy"]:
-        return "STRONG_BUY", "🟢 强烈买入 / 坚定持有", "green"
+        return "STRONG_BULLISH", "🟢 强偏多", "green"
     elif score >= THRESHOLDS["buy"]:
-        return "BUY", "🟢 偏多 / 可以持有", "green"
+        return "BULLISH", "🟢 偏多", "green"
     elif score >= THRESHOLDS["hold"]:
-        return "HOLD", "🟡 中性 / 观望", "yellow"
+        return "NEUTRAL", "🟡 中性", "yellow"
     elif score >= THRESHOLDS["sell"]:
-        return "SELL", "🔴 偏空 / 考虑减仓", "red"
+        return "BEARISH", "🔴 偏空", "red"
     else:
-        return "STRONG_SELL", "🔴 强烈卖出 / 清仓", "red"
+        return "STRONG_BEARISH", "🔴 强偏空", "red"
 
 
 def detect_signal_conflicts(all_signals: list[dict]) -> list[dict]:
     """
-    检测信号矛盾——这是最有价值的部分：
-    当不同维度给出相反的高权重信号时，说明市场存在不确定性。
+    列出当前规则中同时出现的高权重看多与看空信号。
     """
     conflicts = []
     high_bull = [s for s in all_signals if s["type"] == "bullish" and s["weight"] >= 3]
@@ -82,7 +67,7 @@ def detect_signal_conflicts(all_signals: list[dict]) -> list[dict]:
             "message": "⚠️ 多空信号严重冲突，多个高权重信号指向相反方向",
             "bull_signals": [s["name"] for s in high_bull],
             "bear_signals": [s["name"] for s in high_bear],
-            "advice": "建议减仓观望，等待方向明朗后再操作",
+            "advice": "请核对相反信号的来源和时间。",
         })
 
     return conflicts
@@ -105,12 +90,15 @@ def analyze_trend(df: pd.DataFrame) -> dict:
 
     # 1. 价格 vs MA50（最重要）
     if pd.notna(row.get("MA50")):
-        if row["close"] > row["MA50"]:
+        side = compare_indicator(row["close"], row["MA50"])
+        if side > 0:
             ups += 2  # 权重加倍
             details.append("价格 > MA50 ✅")
-        else:
+        elif side < 0:
             downs += 2
             details.append("价格 < MA50 ⚠️")
+        else:
+            details.append("价格与 MA50 持平")
 
     # 2. MA50 斜率（MA50 近 10 天变化方向）
     if len(df) >= 30 and pd.notna(row.get("MA50")):
@@ -129,19 +117,25 @@ def analyze_trend(df: pd.DataFrame) -> dict:
 
     # 3. MACD 零轴位置
     if pd.notna(row.get("DIF")):
-        if row["DIF"] > 0:
+        side = compare_indicator(row["DIF"], 0.0)
+        if side > 0:
             ups += 1
             details.append("MACD > 0（多头）✅")
-        else:
+        elif side < 0:
             downs += 1
             details.append("MACD < 0（空头）⚠️")
+        else:
+            details.append("MACD 位于零轴")
 
     # 辅助: BOLL 中轨
     if pd.notna(row.get("BOLL_MID")):
-        if row["close"] > row["BOLL_MID"]:
+        side = compare_indicator(row["close"], row["BOLL_MID"])
+        if side > 0:
             details.append("BOLL 中轨上方")
-        else:
+        elif side < 0:
             details.append("BOLL 中轨下方")
+        else:
+            details.append("价格与 BOLL 中轨持平")
 
     # 综合判断
     if ups >= 3:
@@ -178,81 +172,40 @@ def full_analysis(
     valuation_data: dict = None,
     technical_signals: list[dict] = None,
 ) -> dict:
-    """
-    ===== 核心分析引擎 =====
-    融合六大维度，输出统一评分和操作建议。
-    """
-
-    # === 收集所有信号 ===
-    all_signals = []
-
-    # 技术面信号
-    if technical_signals:
-        for s in technical_signals:
-            s["dimension"] = "技术面"
-            all_signals.append(s)
-
-    # 基本面信号
-    if fundamental_data and fundamental_data.get("signals"):
-        for s in fundamental_data["signals"]:
-            s["dimension"] = "基本面"
-            all_signals.append(s)
-
-    # 新闻情绪信号
-    if sentiment_data and sentiment_data.get("signals"):
-        for s in sentiment_data["signals"]:
-            s["dimension"] = "新闻情绪"
-            all_signals.append(s)
-
-    # 期权信号
-    if options_data and options_data.get("signals"):
-        for s in options_data["signals"]:
-            s["dimension"] = "期权资金"
-            all_signals.append(s)
-
-    # 市场背景信号
-    if context_data and context_data.get("signals"):
-        for s in context_data["signals"]:
-            s["dimension"] = "市场背景"
-            all_signals.append(s)
-
-    # 关键价位信号
-    if levels_data and levels_data.get("signals"):
-        for s in levels_data["signals"]:
-            s["dimension"] = "关键价位"
-            all_signals.append(s)
-
-    # 历史估值信号
-    if valuation_data and valuation_data.get("signals"):
-        for s in valuation_data["signals"]:
-            s["dimension"] = "历史估值"
-            all_signals.append(s)
-
-    # === 信号冲突检测 ===
+    """汇总当次实际触发的信号，并记录规则分的组成。"""
+    sources = [
+        ("技术面", technical_signals or []),
+        ("基本面", (fundamental_data or {}).get("signals") or []),
+        ("新闻情绪", (sentiment_data or {}).get("signals") or []),
+        ("期权资金", (options_data or {}).get("signals") or []),
+        ("市场背景", (context_data or {}).get("signals") or []),
+        ("关键价位", (levels_data or {}).get("signals") or []),
+        ("历史估值", (valuation_data or {}).get("signals") or []),
+    ]
+    all_signals = [dict(item, dimension=dimension) for dimension, items in sources for item in items]
     conflicts = detect_signal_conflicts(all_signals)
-
-    # === 综合评分 ===
     score_result = calculate_composite_score(all_signals)
-    # 当存在严重信号冲突时，向 50 收缩评分（不确定性高 → 不宜极端判断）
-    if conflicts:
-        raw_score = score_result["score"]
-        adjusted = 50 + (raw_score - 50) * 0.4  # 向中性收缩 60%
-        score_result["score"] = max(0, min(100, int(adjusted)))
-        score_result["conflict_adjusted"] = True
-        score_result["raw_score"] = raw_score
-
-    # === 趋势约束：下跌趋势中分数上限锁定 ===
-    # 逻辑：无论基本面多好，只要技术面确认下跌趋势，不建议买入
+    raw_score = score_result["score"]
     trend = analyze_trend(df)
-    if "下跌" in trend["direction"]:
-        cap = 45 if "强势" in trend["direction"] else 55
-        if score_result["score"] > cap:
-            score_result["raw_score"] = score_result.get("raw_score", score_result["score"])
-            score_result["score"] = cap
-            score_result["trend_capped"] = True
-            score_result["trend_cap_reason"] = f"趋势为「{trend['direction']}」，评分上限锁定在 {cap}"
+    trend_capped = trend["direction"] == "强势下跌" and raw_score > 45
+    score = 45 if trend_capped else raw_score
+    recommendation = get_recommendation(score)
 
-    recommendation = get_recommendation(score_result["score"])
+    directional_dimensions = [
+        dimension for dimension, items in sources
+        if any(item["type"] in ("bullish", "bearish") and item["weight"] > 0 for item in items)
+    ]
+    evidence = {
+        "version": "direction-v2",
+        "interpretation": "descriptive",
+        "forecast_status": "unvalidated",
+        "strong_conflict": bool(conflicts),
+        "directional_dimensions": directional_dimensions,
+        "bullish_weight": score_result["total_bullish_weight"],
+        "bearish_weight": score_result["total_bearish_weight"],
+        "raw_score": raw_score,
+        "trend_capped": trend_capped,
+    }
 
     # === 关键指标快照 ===
     row = df.iloc[-1]
@@ -285,11 +238,12 @@ def full_analysis(
 
     return {
         "symbol": symbol,
-        "score": score_result["score"],
-        "raw_score": score_result.get("raw_score", score_result["score"]),
-        "conflict_adjusted": score_result.get("conflict_adjusted", False),
-        "trend_capped": score_result.get("trend_capped", False),
-        "trend_cap_reason": score_result.get("trend_cap_reason", ""),
+        "score": score,
+        "score_evidence": evidence,
+        "raw_score": raw_score,
+        "conflict_adjusted": False,
+        "trend_capped": trend_capped,
+        "trend_cap_reason": "强势下跌触发规则分上限 45" if trend_capped else "",
         "recommendation": recommendation,
         "trend": trend,
         "snapshot": snapshot,
