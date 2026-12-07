@@ -10,9 +10,12 @@ from rich.panel import Panel
 from rich.text import Text
 from rich import box
 
+from analyzer import get_recommendation
+
 console = Console()
 _cur = "$"  # module-level currency symbol, set by generate_report
 _DATA_SOURCE_LABELS = {"synthetic": "模拟行情", "local_csv": "本地 CSV", "provider": "行情接口"}
+_PROTOCOL_20D_LABELS = {"up": "看多", "down": "看空", "neutral": "无判断"}
 
 
 def _score_color(score: int) -> str:
@@ -81,17 +84,18 @@ def generate_report(analysis: dict):
 
 def generate_summary_table(results: dict[str, dict]):
     """汇总每个标的的描述性读数，保留其依据差异。"""
-    table = Table(title="自选股方向对比", box=box.ROUNDED, border_style="cyan",
+    excluded = {}
+    table = Table(box=box.ROUNDED, border_style="cyan",
                   caption="方向分反映触发的规则。各标的参与计算的信息可能不同。")
     for heading in ("代码 / 来源", "价格", "5日", "方向分", "规则偏向", "有效方向维度", "强冲突"):
         table.add_column(heading)
 
     for sym, a in results.items():
+        if "error" in a or a.get("score") is None:
+            excluded[sym] = a.get("error") or "缺少可用评分"
+            continue
         source = _DATA_SOURCE_LABELS.get(a.get("data_mode"), "来源未记录")
         identity = Text(f"{sym}\n{source}")
-        if "score" not in a:
-            table.add_row(identity, "—", "—", "—", "未评分", "—", "—")
-            continue
         currency = {"cn": "¥", "hk": "HK$"}.get(a.get("market"), "$")
         snapshot = a["snapshot"]
         change = snapshot.get("change_5d")
@@ -106,7 +110,10 @@ def generate_summary_table(results: dict[str, dict]):
                       a["recommendation"][1] if evidence else "旧版规则",
                       str(dimension_count) if dimension_count is not None else "—",
                       conflict if evidence else "—")
-    console.print(table)
+    table.title = f"自选股方向对比 · 已评分 {len(results) - len(excluded)}/{len(results)}"
+    console.print(table if table.rows else Text(table.title, style="bold cyan"))
+    for sym, reason in excluded.items():
+        console.print(Text(f"未纳入对比 · {sym}：{reason}", style="yellow"))
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -128,7 +135,7 @@ def _print_banner(symbol: str, analysis: dict):
 
 def _print_verdict(analysis: dict):
     score = analysis["score"]
-    _, label, color = analysis["recommendation"]
+    display_band, label, color = analysis["recommendation"]
     trend = analysis["trend"]
     evidence = analysis.get("score_evidence", {})
     content = Text()
@@ -151,6 +158,25 @@ def _print_verdict(analysis: dict):
     if trend.get("details"):
         content.append(" · " + "；".join(trend["details"][:3]), style="dim")
     content.append("\n预测状态：未验证。方向分描述当前规则偏向。", style="bold")
+    sensitivity = analysis.get("score_sensitivity")
+    if sensitivity is not None:
+        tested = sensitivity["votes_tested"]
+        protocol_band = sensitivity["protocol_20d_band"]
+        content.append(f"\n\n逐票敏感性演算（{tested} 票）。保留其他票和趋势封顶规则，按原权重（每点 3 分）重算。"
+                       "此演算不提供胜率。")
+        content.append(f"\n按 20 日协议阈值分档：{_PROTOCOL_20D_LABELS[protocol_band]}")
+        if not sensitivity["changes"]:
+            content.append("\n单票移除均未改变档位。" if tested else "\n本次没有实际方向票。")
+        for change in sensitivity["changes"]:
+            content.append(f"\n移除第 {change['vote_index']} 票 · {change['dimension']} · {_vote_text(change)}")
+            content.append(f"\n  {score} → {change['score']} 分")
+            if change["trend_capped"]:
+                content.append(f"（原始 {change['raw_score']}，趋势封顶）")
+            if change["display_band"] != display_band:
+                content.append(f" · 显示档 {label} → {get_recommendation(change['score'])[1]}")
+            if change["protocol_20d_band"] != protocol_band:
+                content.append(f" · 20 日协议 {_PROTOCOL_20D_LABELS[protocol_band]} → "
+                               f"{_PROTOCOL_20D_LABELS[change['protocol_20d_band']]}")
     console.print(Panel(content, title="方向与依据", border_style=color))
 
 
@@ -529,6 +555,12 @@ def _print_valuation_history(vd: dict):
     console.print()
 
 
+def _vote_text(signal):
+    sign = "+" if signal["type"] == "bullish" else "−"
+    source = f"（共同来源 {signal['source_group']}）" if signal.get("source_group") else ""
+    return f"{sign}{signal['weight']}  {signal['name']}{source}"
+
+
 def _print_signals_by_dimension(signals_by_dim: dict):
     """按维度分组展示多空信号"""
     if not signals_by_dim:
@@ -539,10 +571,10 @@ def _print_signals_by_dimension(signals_by_dim: dict):
     table.add_column("带权方向信号")
     for dimension, signals in signals_by_dim.items():
         contributions = []
-        for side, sign in (("bullish", "+"), ("bearish", "−")):
+        for side in ("bullish", "bearish"):
             for signal in signals[side]:
                 if signal["weight"]:
-                    contributions.append(f"{sign}{signal['weight']}  {signal['name']}")
+                    contributions.append(_vote_text(signal))
         if not contributions:
             neutral = signals["neutral"]
             contributions.append(neutral[0]["name"] if neutral else "无带权方向信号")
@@ -808,8 +840,10 @@ def _sector_rotation_advice(result: dict) -> str:
 
 def print_market_status_report(status: dict):
     """打印大盘状态灯报告"""
+    from rich.markup import escape
+
     light = status["light"]
-    border_color = {"green": "green", "yellow": "yellow", "red": "red"}[light]
+    border_color = {"green": "green", "yellow": "yellow", "red": "red", "unknown": "white"}[light]
 
     console.print(f"\n[bold {border_color}]╔══════════════════════════════════════════════════════════╗[/bold {border_color}]")
     console.print(f"[bold {border_color}]║[/bold {border_color}]   {status['light_emoji']} 大盘状态灯  |  {status['timestamp']:<32s} [bold {border_color}]║[/bold {border_color}]")
@@ -818,22 +852,26 @@ def print_market_status_report(status: dict):
     # 1. 状态大标题
     console.print(Panel(
         f"\n  [bold {border_color}]{status['title']}[/bold {border_color}]\n\n"
-        f"  {status['description']}\n",
+        f"  {escape(status['description'])}\n",
         title="🚦 当前状态",
         border_style=border_color,
         padding=(0, 3),
     ))
 
-    # 2. 仓位建议
+    if light == "unknown":
+        _print_footer()
+        return
+
+    # 2. 仓位规则参考
     pos = status["position_advice"]
     pos_bar = "█" * (pos // 5) + "░" * (20 - pos // 5)
     pos_color = "green" if pos >= 70 else "yellow" if pos >= 50 else "red"
 
     console.print(Panel(
-        f"\n  建议股票仓位: [{pos_color} bold]{pos}%[/{pos_color} bold]\n"
+        f"\n  股票仓位（规则参考）: [{pos_color} bold]{pos}%[/{pos_color} bold]\n"
         f"  [{pos_color}]{pos_bar}[/{pos_color}]\n\n"
         f"  [dim]（含核心指数 + 卫星个股，不含债券/黄金/现金）[/dim]\n",
-        title="📊 仓位建议",
+        title="📊 仓位规则参考",
         border_style=pos_color,
         padding=(0, 3),
     ))
@@ -869,6 +907,7 @@ def print_market_status_report(status: dict):
         color = "green" if val > 0 else "red"
         return f"[{color}]{val:+.2f}%[/{color}]"
 
+    table.add_row("日线日期", spy.get("latest_bar_date") or "—", qqq.get("latest_bar_date") or "—")
     table.add_row("最新价", fmt_price(spy), fmt_price(qqq))
     table.add_row("5日涨跌", fmt_chg(spy.get("change_5d")), fmt_chg(qqq.get("change_5d")))
     table.add_row("20日涨跌", fmt_chg(spy.get("change_20d")), fmt_chg(qqq.get("change_20d")))

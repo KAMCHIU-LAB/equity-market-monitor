@@ -138,18 +138,20 @@ def write_json(path, data):
     tmp.replace(path)
 
 
-def refresh(directory, *, now=None, fetch=fetch_chart):
+def refresh(directory, *, now=None, fetch=fetch_chart, db_name=journal.COHORT_DB, diagnostics=False):
     directory = Path(directory).expanduser().resolve()
-    uri = (directory / "direction-v2.sqlite3").as_uri() + "?mode=rw"
+    uri = (directory / db_name).resolve().as_uri() + "?mode=rw"
     fixed_now = now
     now = fixed_now or datetime.now(timezone.utc)
     with closing(sqlite3.connect(uri, uri=True, timeout=15)) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
+        if diagnostics:
+            journal.require_diagnostics_ledger(db)
         due = due_sessions(db, now)
         results = {"checked_at": now.isoformat(), "state": "no_due_prices", "new_outcomes": 0, "symbols": {}}
         if not due:
-            return {**results, "ledger": journal.status(db, now)}
+            return {**results, "ledger": journal.status(db, now, diagnostics=diagnostics)}
 
         parent = directory / "settlements"
         parent.mkdir(exist_ok=True)
@@ -176,28 +178,40 @@ def refresh(directory, *, now=None, fetch=fetch_chart):
                     (target / "prices.csv").write_bytes(csv_bytes)
                     write_json(target / "manifest.json", manifest)
                     prices, metadata = verify_snapshot(target)
-                    settlement = journal.settle(db, prices, metadata, actual)
+                    settlement = journal.settle(db, prices, metadata, actual, archive_backed=True)
                     missing = [s.isoformat() for s in sessions if (symbol, s) not in prices]
-                    entry.update(status="missing_sessions" if missing else "complete", missing_sessions=missing,
+                    conflicts = [row for row in settlement["conflicts"] if row["symbol"] == symbol]
+                    state = "price_conflict" if conflicts else "missing_sessions" if missing else "complete"
+                    entry.update(status=state, missing_sessions=missing, conflicts=conflicts,
                                  new_outcomes=settlement["new_outcomes"], raw_sha256=metadata["raw_sha256"])
                     results["new_outcomes"] += settlement["new_outcomes"]
                 except (ValueError, KeyError, IndexError, TypeError, OverflowError) as exc:
                     entry.update(status="rejected", reason=str(exc))
             write_json(run_dir / "summary.json", results)
-        results["ledger"] = journal.status(db, fixed_now or datetime.now(timezone.utc))
+        checked = fixed_now or datetime.now(timezone.utc)
+        results["ledger"] = journal.status(db, checked)
         backlog = sum(v["awaiting_prices"] for v in results["ledger"]["horizons"].values())
         results["state"] = "partial" if backlog or any(
             row["status"] != "complete" for row in results["symbols"].values()) else "complete"
         write_json(run_dir / "summary.json", results)
+        if diagnostics:
+            return {**results, "ledger": journal.status(db, checked, diagnostics=True)}
         return results
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--directory", required=True, type=Path, help="existing cohort directory and journal")
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--directory", type=Path, help="existing cohort directory and journal")
+    target.add_argument("--db", type=Path, help="existing independent research ledger")
+    parser.add_argument("--diagnostics", action="store_true", help="show performance for an independent ledger")
     args = parser.parse_args(argv)
     try:
-        result = refresh(args.directory)
+        if args.db:
+            path = args.db.expanduser().resolve()
+            result = refresh(path.parent, db_name=path.name, diagnostics=args.diagnostics)
+        else:
+            result = refresh(args.directory, diagnostics=args.diagnostics)
     except (OSError, sqlite3.Error, ValueError) as exc:
         parser.exit(2, f"refresh forward: {exc}\n")
     print(json.dumps(result, indent=2, ensure_ascii=False))

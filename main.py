@@ -55,7 +55,7 @@ from levels import find_support_resistance
 from valuation_history import get_historical_valuation, get_historical_valuation_cn_hk
 from data_validator import (validate_all, print_validation_log, generate_health_banner,
                             _calendar_zone, _scheduled_session, _session_dates)
-from analyzer import full_analysis
+from analyzer import directional_votes, full_analysis
 from report import (
     generate_report, generate_summary_table, console,
     print_sector_rotation_report, print_market_status_report, print_watchlist_header,
@@ -340,22 +340,21 @@ def run(symbols: list[str], verbose: bool = True, json_output: bool = False, use
                                           skip_fundamentals=skip_fundamentals, skip_options=skip_options)
             results[symbol] = analysis
         except Exception as e:
-            if verbose:
-                console.print(f"[red]✗ {symbol}: {e}[/red]")
             results[symbol] = {"error": str(e), "symbol": symbol}
 
     if json_output:
         print(json.dumps(_to_json(results), indent=2, ensure_ascii=False))
     else:
         for symbol, analysis in results.items():
-            if "error" in analysis:
-                console.print(f"[red]{symbol}: {analysis['error']}[/red]")
+            if "error" in analysis or analysis.get("score") is None:
+                if len(results) == 1:
+                    reason = analysis.get("error") or "缺少可用评分"
+                    console.print(f"{symbol}: {reason}", style="red", markup=False)
                 continue
             generate_report(analysis)
 
-        valid = {s: a for s, a in results.items() if "error" not in a}
-        if len(valid) > 1:
-            generate_summary_table(valid)
+        if len(results) > 1:
+            generate_summary_table(results)
 
     return results
 
@@ -364,8 +363,10 @@ def _to_json(results: dict) -> dict:
     """转 JSON"""
     out = {}
     for sym, a in results.items():
-        if "error" in a:
+        if "error" in a or a.get("score") is None:
             out[sym] = {key: a[key] for key in ("error", "score_status", "data_mode", "bar_date", "ignored_partial_bar") if key in a}
+            if not out[sym].get("error"):
+                out[sym]["error"] = "缺少可用评分"
             if "quality_report" in a:
                 out[sym]["data_quality"] = a["quality_report"].as_dict()
             continue
@@ -382,14 +383,14 @@ def _to_json(results: dict) -> dict:
             **({"ignored_partial_bar": a["ignored_partial_bar"]} if a.get("ignored_partial_bar") else {}),
             "score_status": a["score_status"],
             "score_evidence": a["score_evidence"],
+            **({"score_sensitivity": a["score_sensitivity"]} if "score_sensitivity" in a else {}),
             "fundamentals": {key: fundamental[key] for key in (
                 "report_period", "growth_basis", "ttm", "roe_basis", "valuation", "growth",
                 "profitability", "analyst", "report_notes") if key in fundamental},
             "valuation_history": {key: v for key, v in valuation.items() if key != "signals"},
             "market_context": {key: context[key] for key in (
                 "benchmarks", "relative_strength", "market_regime") if key in context},
-            "signal_votes": [{k: signal[k] for k in ("dimension", "name", "type", "weight")}
-                             for signal in a["all_signals"] if signal.get("weight") and signal["type"] in ("bullish", "bearish")],
+            "signal_votes": directional_votes(a["all_signals"]),
             "price": a["snapshot"]["price"],
             "score": a["score"],
             "recommendation": a["recommendation"][1],

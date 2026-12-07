@@ -10,6 +10,8 @@ from math import isfinite
 import yfinance as yf
 from industry_benchmarks import get_sector_benchmark, compare_to_benchmark
 
+TRAILING_PE_SOURCE = "yfinance.info.trailingPE"
+
 
 def get_fundamental_data(symbol: str) -> dict:
     """
@@ -198,9 +200,11 @@ def _evaluate_fundamentals(data: dict) -> list[dict]:
             "name": f"PE={pe:.0f} vs 行业均值{pe_bench}（{benchmark_desc}）: {comp['assessment']}",
             "type": comp["signal_type"],
             "weight": 2 if abs(comp["ratio"] - 1) > 0.3 else 1,
+            "source_group": TRAILING_PE_SOURCE,
         })
     elif pe is not None and pe > 100:
-        signals.append({"name": f"PE={pe:.0f}（极高估值）", "type": "bearish", "weight": 2})
+        signals.append({"name": f"PE={pe:.0f}（极高估值）", "type": "bearish", "weight": 2,
+                        "source_group": TRAILING_PE_SOURCE})
 
     # Forward PE vs Trailing PE 交叉验证
     fpe = val.get("ForwardPE")

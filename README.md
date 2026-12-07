@@ -87,6 +87,7 @@ flowchart LR
     SCORE --> OUT["report.py terminal or main.py JSON"]
     CHECK -->|Skipped symbol and reason| OUT
     EXTRAS["Sector rotation and market regime"] --> EXTRAOUT["Separate market reports"]
+    WL["Watchlist and SPY adjusted prices"] --> DOWNS["evaluation/watchlist_stress.py"] --> MATRIX["Event dates and stock returns"]
 ```
 
 ## Scoring Model
@@ -163,26 +164,27 @@ The rules run in table order. These labels infer market style from price returns
 
 ## Market Regime Detection
 
-### SPY / QQQ Rule Score
+The rule combines SPY trend, crossovers, drawdown and volatility with QQQ trend and momentum. It requires both indices to cover the expected completed session, with at least 220 valid SPY closes and 200 QQQ closes. Unusable inputs produce `light="unknown"`, `position_advice=null` and no action checklist. On valid inputs the following allocations are fixed research scenarios. [Market rule](market_status.py) · [Historical timing test](evaluation/market_timing_result.json)
 
-```mermaid
-flowchart LR
-    SPY["SPY: Price vs MA50/MA200\nMA Slopes + Cross + Drawdown + Volatility"] --> S["Market Rule Score"]
-    QQQ["QQQ: Price vs MA50\n20-day Return"] --> S
-    S --> |"≥2"| G["Green: 75% or 85%"]
-    S --> |"−4 to 1"| Y["Yellow: 45% or 60%"]
-    S --> |"≤−5"| R["Red: 30%"]
+| Market rule score | Regime | Equity weight in the rule |
+| --- | --- | ---: |
+| ≥5 | Bull trend | 85% |
+| 2–4 | Mild bull | 75% |
+| −1 to 1 | Consolidation | 60% |
+| −4 to −2 | Mild bear | 45% |
+| ≤−5 | Bear trend | 30% |
+
+## Review a watchlist on market down days
+
+Run the following command from the repository root. It shows the five largest SPY down days in the last 120 completed US sessions, each supported symbol's adjusted close-to-close return on the same dates, the number that fell together, and 120-session beta against SPY when all prices are available. It keeps unsupported or missing symbols in the report. Use a new private archive directory to preserve the original quotes and analysis.
+
+```sh
+python -m evaluation.watchlist_stress --watchlist watchlist.example.json --archive my-stress-review
 ```
 
-| Market Score | Regime | Position Heuristic |
-|:------------:|--------|:------------------:|
-| ≥5 | Green / bull trend | 85% |
-| 2–4 | Green / mild bull | 75% |
-| −1–1 | Yellow / consolidation | 60% |
-| −4–−2 | Yellow / mild bear | 45% |
-| ≤−5 | Red / bear trend | 30% |
+Individual stock reports also include `score_sensitivity`. Each nonzero directional vote is removed in turn, holding other votes and the trend rule fixed. The terminal and JSON list the votes whose removal changes the displayed band or the 20-session direction call. Votes based on the same trailing PE carry a shared source label. [Two frozen historical tests](evaluation/investment_use_protocol.md) · [Downside ranking results](evaluation/stress_persistence_result.json)
 
-See [`market_status.py`](market_status.py) for the weights and thresholds. If SPY or QQQ fetching fails, the module returns yellow / unknown with a 60% placeholder. These percentages are fixed rule outputs and are not personalized portfolio allocations.
+Across two post-training periods the regime rule had shallower drawdowns and lower net annualized returns than the fixed allocation. Across 14 pairs of windows on ten historical US large caps the five-day downside ranking trailed 120-day beta. Both missed the predeclared gates. [Evaluation results](AUDIT.md)
 
 ## Data Pipeline
 

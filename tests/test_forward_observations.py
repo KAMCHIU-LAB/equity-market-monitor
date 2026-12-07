@@ -101,7 +101,7 @@ class ForwardObservationTests(unittest.TestCase):
                   for s in symbols for d in days}
         old = prices.pop(("AAPL", days[2]))
         now = utc("2027-01-05T23:00:00")
-        first = fw.settle(self.db, prices, {"source": "fixture"}, now)
+        first = fw.settle(self.db, prices, {"source": "fixture"}, now, diagnostics=True)
         self.assertEqual(first["horizons"][1]["paired"], 2)
         self.assertEqual(first["horizons"][1]["neutral"], 1)
         self.assertEqual(first["horizons"][1]["flat_called"], 1)
@@ -112,10 +112,53 @@ class ForwardObservationTests(unittest.TestCase):
         prices["AAPL", days[2]] = old
         self.assertEqual(fw.settle(self.db, prices, {}, now)["new_outcomes"], 2)
         self.assertEqual(fw.settle(self.db, prices, {}, now)["new_outcomes"], 0)
+        originals = self.db.execute("SELECT * FROM outcomes ORDER BY observation_id,horizon").fetchall()
         prices["AAPL", days[0]] = (100, 102)
-        with self.assertRaisesRegex(ValueError, "revised"):
-            fw.settle(self.db, prices, {}, now)
-        self.assertEqual(fw.status(self.db, now)["horizons"][1]["score_hits"], 2)
+        retry = fw.settle(self.db, prices, {}, now)
+        self.assertEqual(retry["new_outcomes"], 0)
+        self.assertEqual(retry["horizons"][1], {"pending": 0, "awaiting_prices": 0, "settled": 4})
+        self.assertEqual(self.db.execute("SELECT * FROM outcomes ORDER BY observation_id,horizon").fetchall(), originals)
+        self.assertEqual(fw.status(self.db, now, diagnostics=True)["horizons"][1]["score_hits"], 2)
+
+    def test_partial_overlap_with_legacy_csv_requires_proof_of_original_quotes(self):
+        self.capture()
+        days = fw.future_sessions(fw.next_entry(self.seen))
+        prices = {("AAPL", day): (100.0, 104.0) for day in days[:7]}
+        through_five = utc("2026-12-03T21:30:00")
+        fw.settle(self.db, prices, {}, through_five)
+        self.db.execute("DROP TABLE outcome_price_series")  # Recreate a pre-upgrade ledger with no raw archive.
+
+        for capture_day, bar in (("2026-11-27T18:31:00", "2026-11-27"),
+                                 ("2026-12-03T21:31:00", "2026-12-03")):
+            seen = utc(capture_day)
+            fw.capture(self.db, {"AAPL": report(seen, bar)}, ["AAPL"], seen)
+        now = utc("2026-12-07T21:30:00")
+        partial = {("AAPL", day): prices["AAPL", day] for day in days[1:7]}
+        checked = fw.settle(self.db, partial, {}, now)
+        self.assertEqual(checked["new_outcomes"], 1)
+        self.assertEqual(checked["conflicts"], [
+            {"symbol": "AAPL", "bar_date": "2026-11-27", "horizon": 1,
+             "revised_sessions": [], "unverified_sessions": [str(days[1])]},
+            {"symbol": "AAPL", "bar_date": "2026-11-27", "horizon": 5,
+             "revised_sessions": [], "unverified_sessions": list(map(str, days[1:5]))},
+        ])
+        self.assertEqual(fw.settle(self.db, prices, {}, now)["new_outcomes"], 2)
+
+    def test_new_manual_settlement_retains_interior_prices_for_partial_overlap(self):
+        self.capture()
+        days = fw.future_sessions(fw.next_entry(self.seen))
+        prices = {("AAPL", day): (100.0, 104.0) for day in days[:7]}
+        fw.settle(self.db, prices, {}, utc("2026-12-03T21:30:00"))
+        seen = utc("2026-11-27T18:31:00")
+        fw.capture(self.db, {"AAPL": report(seen, "2026-11-27")}, ["AAPL"], seen)
+        del prices["AAPL", days[0]]
+        prices["AAPL", days[2]] = (100.0, 104.01)
+        now = utc("2026-12-07T21:30:00")
+        checked = fw.settle(self.db, prices, {}, now)
+        self.assertEqual(checked["new_outcomes"], 1)
+        self.assertEqual(checked["conflicts"], [{"symbol": "AAPL", "bar_date": "2026-11-27", "horizon": 5,
+                                                "revised_sessions": [str(days[2])], "unverified_sessions": []}])
+        self.assertEqual(fw.settle(self.db, prices, {}, now)["new_outcomes"], 0)
 
     def test_horizon_uses_first_executable_open_and_exact_nth_close(self):
         self.capture()
@@ -180,3 +223,43 @@ class ForwardObservationTests(unittest.TestCase):
                 with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                     fw.main()
             self.assertFalse(absent.exists())
+
+    def test_cli_masks_formal_status_and_settle_and_allows_independent_diagnostics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db_path = root / fw.COHORT_DB
+            self.capture()
+            with sqlite3.connect(db_path) as db:
+                self.db.backup(db)
+            data, manifest = root / "prices.csv", root / "manifest.json"
+            data.write_text("symbol,date,open,close\nAAPL,2026-11-27,100,103\n")
+            manifest.write_text(json.dumps({"source": "test", "adjustment_evidence": "provider specification",
+                                            "price_basis": "split_adjusted_ohlc", "session": "regular", "currency": "USD",
+                                            "csv_sha256": fw.digest(data.read_bytes())}))
+            now = utc("2026-11-27T18:31:00")
+
+            def run(command, path, *extra):
+                with (patch("sys.argv", ["forward_observations", command, "--db", str(path), *extra]),
+                      patch.object(fw, "datetime", wraps=datetime) as clock,
+                      redirect_stdout(io.StringIO()) as out):
+                    clock.now.return_value = now
+                    fw.main()
+                return json.loads(out.getvalue())
+
+            settle_args = ("--prices", str(data), "--manifest", str(manifest))
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                run("settle", db_path, *settle_args, "--diagnostics")
+            settled = run("settle", db_path, *settle_args)
+            self.assertEqual(settled["new_outcomes"], 1)
+            self.assertEqual(settled["horizons"]["1"], {"pending": 0, "awaiting_prices": 0, "settled": 1})
+            self.assertEqual(run("status", db_path)["horizons"], settled["horizons"])
+            alias = root / "alias.sqlite3"
+            alias.symlink_to(db_path)
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                run("status", alias, "--diagnostics")
+            independent = root / "research.sqlite3"
+            with sqlite3.connect(independent) as db:
+                self.db.backup(db)
+            diagnostic = run("settle", independent, *settle_args, "--diagnostics")
+            self.assertEqual(diagnostic["horizons"]["1"]["score_hits"], 1)
+            self.assertEqual(run("status", independent, "--diagnostics")["horizons"]["1"]["score_hit_rate"], 1.0)

@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 import yfinance as yf
-from fundamentals import _safe_float
+from fundamentals import TRAILING_PE_SOURCE, _safe_float
 
 
 def _empty_result():
@@ -111,18 +111,22 @@ def get_historical_valuation(symbol: str, *, as_of=None) -> dict:
         if count >= 200 and current_pe and current_pe > 0:
             if current_pe < 15:
                 result["pe_assessment"] = "低估值区间（PE < 15）"
-                result["signals"].append({"name": f"PE={current_pe:.0f} 处于绝对低估值区间", "type": "bullish", "weight": 2})
+                result["signals"].append({"name": f"PE={current_pe:.0f} 处于绝对低估值区间", "type": "bullish", "weight": 2,
+                                          "source_group": TRAILING_PE_SOURCE})
             elif current_pe < 20:
                 result["pe_assessment"] = "合理偏低（PE 15-20）"
-                result["signals"].append({"name": f"PE={current_pe:.0f} 估值合理偏低", "type": "bullish", "weight": 1})
+                result["signals"].append({"name": f"PE={current_pe:.0f} 估值合理偏低", "type": "bullish", "weight": 1,
+                                          "source_group": TRAILING_PE_SOURCE})
             elif current_pe < 30:
                 result["pe_assessment"] = "合理偏高（PE 20-30）"
             elif current_pe < 50:
                 result["pe_assessment"] = "高估值区间（PE 30-50）"
-                result["signals"].append({"name": f"PE={current_pe:.0f} 估值偏高", "type": "bearish", "weight": 1})
+                result["signals"].append({"name": f"PE={current_pe:.0f} 估值偏高", "type": "bearish", "weight": 1,
+                                          "source_group": TRAILING_PE_SOURCE})
             else:
                 result["pe_assessment"] = "极高估值（PE > 50）"
-                result["signals"].append({"name": f"PE={current_pe:.0f} 估值极高", "type": "bearish", "weight": 2})
+                result["signals"].append({"name": f"PE={current_pe:.0f} 估值极高", "type": "bearish", "weight": 2,
+                                          "source_group": TRAILING_PE_SOURCE})
     except Exception as e:
         result["signals"].append({"name": f"历史估值计算异常: {e}", "type": "neutral", "weight": 0})
 

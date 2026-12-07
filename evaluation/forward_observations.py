@@ -12,12 +12,14 @@ import sys
 from collections import Counter
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
+from functools import cache
 from pathlib import Path
 
 from index_market_sessions import DAILY_BAR_DELAY, EASTERN, session_hours
 
 HORIZONS = (1, 5, 20)
 VERSION = "direction-v2"
+COHORT_DB = "direction-v2.sqlite3"
 MAX_REPORT_AGE = timedelta(minutes=10)
 COVERAGE_STATES = {"observed", "no_data", "not_requested", "unsupported"}
 DIMENSIONS = {"技术面", "基本面", "历史估值", "新闻情绪", "期权资金", "市场背景", "关键价位"}
@@ -36,6 +38,13 @@ CREATE TABLE IF NOT EXISTS outcomes (
     prices_hash TEXT NOT NULL, manifest TEXT NOT NULL, settled_at TEXT NOT NULL,
     PRIMARY KEY(observation_id,horizon)
 );
+"""
+PRICE_SERIES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS outcome_price_series (
+    observation_id INTEGER NOT NULL, horizon INTEGER NOT NULL, series TEXT NOT NULL,
+    PRIMARY KEY(observation_id,horizon),
+    FOREIGN KEY(observation_id,horizon) REFERENCES outcomes(observation_id,horizon)
+)
 """
 
 
@@ -198,41 +207,145 @@ def mature(day, now):
     return session_hours(day)[1] + DAILY_BAR_DELAY <= now
 
 
-def settle(db, prices, metadata, now):
-    written, missing = 0, []
+def ledger_path(db):
+    filename = db.execute("PRAGMA database_list").fetchone()[2]
+    return Path(filename).resolve() if filename else None
+
+
+def require_diagnostics_ledger(db):
+    path = ledger_path(db)
+    if path and path.name == COHORT_DB:
+        raise ValueError("Diagnostics require an independent ledger named differently from the formal cohort ledger")
+
+
+def price_series(prices, symbol, days):
+    if all((symbol, day) in prices for day in days):
+        return [(str(day), *prices[symbol, day]) for day in days]
+    return None
+
+
+def price_disagreements(db, prices):
+    path = ledger_path(db)
+
+    @cache
+    def archived_prices(manifest_text, symbol):
+        if path is None:
+            return {}
+        try:
+            metadata = json.loads(manifest_text)
+            relative = Path(metadata["snapshot"])
+            if (relative.is_absolute() or len(relative.parts) != 3 or relative.parts[0] != "settlements"
+                    or relative.name != symbol or ".." in relative.parts):
+                return {}
+            target = (path.parent / relative).resolve()
+            if not target.is_relative_to(path.parent / "settlements"):
+                return {}
+            from evaluation.refresh_forward import verify_snapshot
+
+            archived, verified = verify_snapshot(target)
+            return archived if verified == metadata and verified["symbol"] == symbol else {}
+        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError, RuntimeError):
+            return {}
+
+    revised, unverified = set(), set()
+    symbols = {symbol for symbol, _ in prices}
+    for old in db.execute("SELECT o.*,w.series,b.symbol,b.entry_date FROM outcomes o "
+                          "JOIN observations b ON b.id=o.observation_id "
+                          "LEFT JOIN outcome_price_series w USING (observation_id,horizon)"):
+        symbol = old["symbol"]
+        if symbol not in symbols:
+            continue
+        days = future_sessions(date.fromisoformat(old["entry_date"]))[:old["horizon"]]
+        overlap = [day for day in days if (symbol, day) in prices]
+        if not overlap:
+            continue
+
+        def matches(series):
+            return (series is not None and old["exit_date"] == str(days[-1])
+                    and series[0][1] == old["entry_open"] and series[-1][2] == old["exit_close"]
+                    and digest(canonical(series).encode()) == old["prices_hash"])
+
+        current = price_series(prices, symbol, days)
+        if matches(current):
+            continue
+        stored = old["series"]
+        original = None
+        if stored and digest(stored.encode()) == old["prices_hash"]:
+            stored_rows = json.loads(stored)
+            if [row[0] for row in stored_rows] == list(map(str, days)) and matches(stored_rows):
+                original = stored_rows
+        if original is None:
+            archived = price_series(archived_prices(old["manifest"], symbol), symbol, days)
+            if matches(archived):
+                original = archived
+        if original is None and current is not None:
+            # A legacy CSV record only retains endpoints and the full-window hash.
+            # The hash can prove a reconstruction when the changes are limited to those endpoints.
+            current[0] = (current[0][0], old["entry_open"], current[0][2])
+            current[-1] = (current[-1][0], current[-1][1], old["exit_close"])
+            if matches(current):
+                original = current
+        if original is not None:
+            for day, (_, opening, close) in zip(days, original):
+                key = (symbol, day)
+                if key in prices and tuple(prices[key]) != (opening, close):
+                    revised.add(key)
+        else:
+            # Unknown historical quotes cannot establish that an overlapping date was unchanged.
+            unverified.update((symbol, day) for day in overlap)
+            for day, column, field in ((days[0], 0, "entry_open"), (days[-1], 1, "exit_close")):
+                key = (symbol, day)
+                if key in prices and prices[key][column] != old[field]:
+                    revised.add(key)
+    return revised, unverified - revised
+
+
+def settle(db, prices, metadata, now, *, diagnostics=False, archive_backed=False):
+    if diagnostics:
+        require_diagnostics_ledger(db)
+    written, missing, conflicts = 0, [], []
     with db:
         db.execute("BEGIN IMMEDIATE")
+        db.execute(PRICE_SERIES_SCHEMA)
+        revised, unverified = price_disagreements(db, prices)
+        settled = set(map(tuple, db.execute("SELECT observation_id,horizon FROM outcomes")))
         for obs in db.execute("SELECT * FROM observations ORDER BY id"):
             days = future_sessions(date.fromisoformat(obs["entry_date"]))
+            symbol = obs["symbol"]
             for horizon in HORIZONS:
                 window = days[:horizon]
-                if not mature(window[-1], now):
+                if (obs["id"], horizon) in settled or not mature(window[-1], now):
                     continue
-                old = db.execute("SELECT prices_hash FROM outcomes WHERE observation_id=? AND horizon=?",
-                                 (obs["id"], horizon)).fetchone()
-                absent = [str(day) for day in window if (obs["symbol"], day) not in prices]
+                identity = {"symbol": symbol, "bar_date": obs["bar_date"], "horizon": horizon}
+                absent = [str(day) for day in window if (symbol, day) not in prices]
+                changed = [str(day) for day in window if (symbol, day) in revised]
+                unknown = [str(day) for day in window if (symbol, day) in unverified]
                 if absent:
-                    if not old:
-                        missing.append({"symbol": obs["symbol"], "bar_date": obs["bar_date"],
-                                        "horizon": horizon, "missing_sessions": absent})
+                    missing.append({**identity, "missing_sessions": absent})
+                if changed or unknown:
+                    conflicts.append({**identity, "revised_sessions": changed, "unverified_sessions": unknown})
+                if absent or changed or unknown:
                     continue
-                series = [(d.isoformat(), *prices[obs["symbol"], d]) for d in window]
-                window_hash = digest(canonical(series).encode())
-                if old:
-                    if old["prices_hash"] != window_hash:
-                        raise ValueError(f"{obs['symbol']}: revised prices for settled observation {obs['id']}/{horizon}")
-                    continue
+                series = price_series(prices, symbol, window)
+                encoded = canonical(series)
                 db.execute("INSERT INTO outcomes VALUES(?,?,?,?,?,?,?,?)",
                            (obs["id"], horizon, str(window[-1]), series[0][1], series[-1][2],
-                            window_hash, canonical(metadata), now.isoformat()))
+                            digest(encoded.encode()), canonical(metadata), now.isoformat()))
+                if not archive_backed:
+                    # A manual CSV import may have no durable archive against which to check a later revision.
+                    db.execute("INSERT INTO outcome_price_series VALUES(?,?,?)", (obs["id"], horizon, encoded))
                 written += 1
-    return {"new_outcomes": written, "missing": missing, **status(db, now)}
+        progress = status(db, now, diagnostics=diagnostics)
+    return {"new_outcomes": written, "missing": missing, "conflicts": conflicts, **progress}
 
 
-def status(db, now):
-    observations = db.execute("SELECT * FROM observations ORDER BY id").fetchall()
-    settled = {(r["observation_id"], r["horizon"]): r for r in db.execute(
-        "SELECT observation_id,horizon,entry_open,exit_close FROM outcomes")}
+def status(db, now, *, diagnostics=False):
+    if diagnostics:
+        require_diagnostics_ledger(db)
+    obs_fields = "id,entry_date,score" if diagnostics else "id,entry_date"
+    outcome_fields = "observation_id,horizon,entry_open,exit_close" if diagnostics else "observation_id,horizon"
+    observations = db.execute(f"SELECT {obs_fields} FROM observations ORDER BY id").fetchall()
+    settled = {(r["observation_id"], r["horizon"]): r for r in db.execute(f"SELECT {outcome_fields} FROM outcomes")}
     counts = {h: Counter() for h in HORIZONS}
     for obs in observations:
         days = future_sessions(date.fromisoformat(obs["entry_date"]))
@@ -243,6 +356,8 @@ def status(db, now):
                 c["awaiting_prices" if mature(days[horizon-1], now) else "pending"] += 1
                 continue
             c["settled"] += 1
+            if not diagnostics:
+                continue
             direction = 1 if obs["score"] >= 60 else -1 if obs["score"] < 40 else 0
             if not direction:
                 c["neutral"] += 1
@@ -257,10 +372,12 @@ def status(db, now):
             c["always_up_hits"] += int(diff > 0)
     horizons = {}
     for h, c in counts.items():
-        stats = {k: c[k] for k in ("pending", "awaiting_prices", "settled", "neutral", "flat_called",
-                                   "paired", "up_calls", "down_calls", "score_hits", "always_up_hits")}
-        stats["score_hit_rate"] = c["score_hits"]/c["paired"] if c["paired"] else None
-        stats["always_up_hit_rate"] = c["always_up_hits"]/c["paired"] if c["paired"] else None
+        stats = {k: c[k] for k in ("pending", "awaiting_prices", "settled")}
+        if diagnostics:
+            stats.update({k: c[k] for k in ("neutral", "flat_called", "paired", "up_calls", "down_calls",
+                                            "score_hits", "always_up_hits")})
+            stats["score_hit_rate"] = c["score_hits"] / c["paired"] if c["paired"] else None
+            stats["always_up_hit_rate"] = c["always_up_hits"] / c["paired"] if c["paired"] else None
         horizons[h] = stats
     return {"observations": len(observations), "forecast_status": "unvalidated", "horizons": horizons}
 
@@ -271,6 +388,8 @@ def main():
     for name in ("capture", "status", "settle"):
         action = sub.add_parser(name)
         action.add_argument("--db", type=Path, required=True)
+        if name != "capture":
+            action.add_argument("--diagnostics", action="store_true", help="show performance for an independent ledger")
         if name == "capture":
             action.add_argument("--report", required=True, help="main.py --json output, or - for stdin")
             action.add_argument("--symbol", action="append", required=True, help="US-listed stock or ETF; repeatable")
@@ -293,9 +412,9 @@ def main():
                 db.executescript(SCHEMA)
                 output = capture(db, reports, args.symbol)
             elif args.command == "settle":
-                output = settle(db, prices, metadata, datetime.now(timezone.utc))
+                output = settle(db, prices, metadata, datetime.now(timezone.utc), diagnostics=args.diagnostics)
             else:
-                output = status(db, datetime.now(timezone.utc))
+                output = status(db, datetime.now(timezone.utc), diagnostics=args.diagnostics)
         print(json.dumps(output, ensure_ascii=False, indent=2))
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
         parser.exit(2, f"forward observations: {exc}\n")

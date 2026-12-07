@@ -25,17 +25,64 @@ def calculate_composite_score(all_signals: list[dict]) -> dict:
     total_bull = sum(s["weight"] for s in bullish)
     total_bear = sum(s["weight"] for s in bearish)
 
-    net = total_bull - total_bear
-    score = 50 + net * 3
-    score = max(0, min(100, int(score)))
-
     return {
-        "score": score,
+        "score": _raw_direction_score(total_bull - total_bear),
         "bullish_signals": bullish,
         "bearish_signals": bearish,
         "neutral_signals": neutral,
         "total_bullish_weight": total_bull,
         "total_bearish_weight": total_bear,
+    }
+
+
+def _raw_direction_score(net_weight):
+    return max(0, min(100, int(50 + net_weight * 3)))
+
+
+def _apply_trend_cap(raw_score, direction):
+    return min(raw_score, 45) if direction == "强势下跌" else raw_score
+
+
+def directional_votes(all_signals):
+    """Return actual votes in the order referenced by the 1-based sensitivity indices."""
+    fields = ("dimension", "name", "type", "weight", "source_group")
+    return [{key: signal[key] for key in fields if key in signal}
+            for signal in all_signals if signal["type"] in ("bullish", "bearish") and signal["weight"] > 0]
+
+
+def _protocol_20d_band(score):
+    # Frozen thresholds in evaluation/forward_review_protocol.md.
+    return "up" if score >= 60 else "down" if score < 40 else "neutral"
+
+
+def _score_sensitivity(all_signals, net_weight, score, direction, display_band):
+    votes = directional_votes(all_signals)
+    protocol_band = _protocol_20d_band(score)
+    changes = []
+    for vote_index, vote in enumerate(votes, start=1):
+        signed_weight = vote["weight"] if vote["type"] == "bullish" else -vote["weight"]
+        raw_without_vote = _raw_direction_score(net_weight - signed_weight)
+        score_without_vote = _apply_trend_cap(raw_without_vote, direction)
+        new_display_band = get_recommendation(score_without_vote)[0]
+        new_protocol_band = _protocol_20d_band(score_without_vote)
+        if (new_display_band, new_protocol_band) == (display_band, protocol_band):
+            continue
+        changes.append({
+            **vote,
+            "vote_index": vote_index,
+            "raw_score": raw_without_vote,
+            "score": score_without_vote,
+            "trend_capped": score_without_vote < raw_without_vote,
+            "display_band": new_display_band,
+            "protocol_20d_band": new_protocol_band,
+        })
+    return {
+        "method": "leave_one_vote_out",
+        "interpretation": "sensitivity_not_win_probability",
+        "votes_tested": len(votes),
+        "display_band": display_band,
+        "protocol_20d_band": protocol_band,
+        "changes": changes,
     }
 
 
@@ -187,8 +234,8 @@ def full_analysis(
     score_result = calculate_composite_score(all_signals)
     raw_score = score_result["score"]
     trend = analyze_trend(df)
-    trend_capped = trend["direction"] == "强势下跌" and raw_score > 45
-    score = 45 if trend_capped else raw_score
+    score = _apply_trend_cap(raw_score, trend["direction"])
+    trend_capped = score < raw_score
     recommendation = get_recommendation(score)
 
     directional_dimensions = [
@@ -206,6 +253,8 @@ def full_analysis(
         "raw_score": raw_score,
         "trend_capped": trend_capped,
     }
+    sensitivity = _score_sensitivity(all_signals, evidence["bullish_weight"] - evidence["bearish_weight"],
+                                     score, trend["direction"], recommendation[0])
 
     # === 关键指标快照 ===
     row = df.iloc[-1]
@@ -240,6 +289,7 @@ def full_analysis(
         "symbol": symbol,
         "score": score,
         "score_evidence": evidence,
+        "score_sensitivity": sensitivity,
         "raw_score": raw_score,
         "conflict_adjusted": False,
         "trend_capped": trend_capped,
