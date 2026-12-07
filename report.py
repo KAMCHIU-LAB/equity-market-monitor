@@ -654,6 +654,11 @@ def _print_cross_check_card(report):
 
     console.print(table)
 
+    if report.metrics.get("zero_volume_rows"):
+        for check in report.checks:
+            if check["name"] == "零成交量" and check["passed"]:
+                console.print(f"  [dim]零成交量 · {check['detail']}[/dim]")
+
     # 如果有告警，直接标出来
     for e in report.errors:
         console.print(f"  🚨 [red bold]{e}[/red bold]")

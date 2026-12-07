@@ -7,6 +7,7 @@ CSV 必须包含: Date, open, high, low, close, volume
 
 import pandas as pd
 from pathlib import Path
+import sys
 
 FIXTURE_DIR = Path(__file__).parent / ".cache"
 
@@ -106,10 +107,11 @@ def load_local_data(symbol: str) -> pd.DataFrame:
 
     # 1. 尝试读 CSV
     if csv_path.exists():
-        df = pd.read_csv(csv_path, index_col=0, parse_dates=True)
-        required = ["open", "high", "low", "close", "volume"]
-        if all(c in df.columns for c in required):
-            return df
+        # Pass existing input to validation, even when it is incomplete.
+        try:
+            return pd.read_csv(csv_path, index_col=0, parse_dates=True)
+        except pd.errors.EmptyDataError:
+            return pd.DataFrame()
 
     # 2. 自动生成 fixture
     config = STOCK_CONFIGS.get(symbol, {"price": 100, "range": (80, 120), "trend": "up"})
@@ -118,6 +120,6 @@ def load_local_data(symbol: str) -> pd.DataFrame:
     # 保存 CSV
     FIXTURE_DIR.mkdir(exist_ok=True)
     df.to_csv(csv_path)
-    print(f"  📝 已生成本地测试数据: {csv_path.name}")
+    print(f"  📝 已生成本地测试数据: {csv_path.name}", file=sys.stderr)
 
     return df

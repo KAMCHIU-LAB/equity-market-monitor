@@ -68,9 +68,10 @@ def analyze_symbol(symbol: str, verbose: bool = True, use_local: bool = False) -
 
     if use_local:
         df = load_local_data(symbol)
+        closes = df.get("close")
         live_info = {"symbol": symbol, "market_state": "LOCAL",
-                     "live_price": float(df["close"].iloc[-1]),
-                     "previous_close": float(df["close"].iloc[-2]) if len(df) > 1 else None,
+                     "live_price": closes.iloc[-1] if closes is not None and len(closes) else None,
+                     "previous_close": closes.iloc[-2] if closes is not None and len(closes) > 1 else None,
                      "exchange": "LOCAL", "currency": "USD"}
         live_price = live_info["live_price"]
         market_state = "LOCAL"
@@ -99,14 +100,10 @@ def analyze_symbol(symbol: str, verbose: bool = True, use_local: bool = False) -
         except Exception as e:
             raise ValueError(f"无法获取 {symbol} 的数据（{market}市场）: {e}")
 
-    # ===== 2. 计算技术指标 + K线形态识别 =====
-    df = calc_all_indicators(df)
-    df = detect_all_patterns(df)
-
     if verbose:
         console.print(f"\n[dim]⏳ 正在分析 {symbol}…（数据源: {source} | {market}市场）[/dim]")
 
-    # ===== 1.5 数据质量验证（8项检查 + 交叉验证卡）=====
+    # 先校验原始日线，避免错误的价格或成交量进入评分。
     ticker_info = {}
     if not use_local:
         if market == "us":
@@ -117,12 +114,20 @@ def analyze_symbol(symbol: str, verbose: bool = True, use_local: bool = False) -
         # CN/HK: skip yfinance ticker_info (unsupported suffixes)
 
     quality_report = validate_all(symbol, df, ticker_info, live_price)
+    if not quality_report.can_analyze:
+        detail = " / ".join(quality_report.errors)
+        return {"symbol": symbol, "quality_report": quality_report,
+                "error": f"{generate_health_banner(quality_report)} {detail}。已跳过评分。"}
 
     if verbose:
         print_validation_log(quality_report)
         print_cross_check_card(quality_report)
         _cur = "¥" if market == "cn" else ("HK$" if market == "hk" else "$")
         console.print(f"  [dim]市场状态: {market_state} | 实时价: {_cur}{live_price or 'N/A'}[/dim]")
+
+    # ===== 2. 计算技术指标 + K线形态识别 =====
+    df = calc_all_indicators(df)
+    df = detect_all_patterns(df)
 
     # ===== 4. 技术面信号 =====
     tech_signals = detect_technical_signals(df)
@@ -256,8 +261,11 @@ def _to_json(results: dict) -> dict:
     for sym, a in results.items():
         if "error" in a:
             out[sym] = {"error": a["error"]}
+            if "quality_report" in a:
+                out[sym]["data_quality"] = a["quality_report"].as_dict()
             continue
         out[sym] = {
+            "data_quality": a["quality_report"].as_dict(),
             "price": a["snapshot"]["price"],
             "score": a["score"],
             "recommendation": a["recommendation"][1],

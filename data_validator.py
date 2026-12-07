@@ -1,17 +1,23 @@
 """
 数据质量验证模块（加固版）
 ==========================
-8 项自动化检查，覆盖所有已知 yfinance 风险。
+逐行核对日线价格、成交量，并汇总来源及时效检查。
 """
 
-import pandas as pd
-import numpy as np
-from datetime import datetime, timezone, timedelta
+import re
+from datetime import datetime, timezone
 from typing import Optional
+
+import numpy as np
+import pandas as pd
+
+from equity_asia_sessions import asian_session_status
+from index_market_sessions import CALENDAR_START, CALENDAR_END, session_hours
 
 
 class DataQualityReport:
     def __init__(self):
+        self.can_analyze = False
         self.checks: list[dict] = []
         self.errors: list[str] = []
         self.warnings: list[str] = []
@@ -32,21 +38,82 @@ class DataQualityReport:
     def has_warnings(self) -> bool:
         return len(self.warnings) > 0
 
+    def as_dict(self):
+        status = "error" if self.errors else "warning" if self.warnings else "ok"
+        return {"status": status, "errors": self.errors, "warnings": self.warnings,
+                "checks": self.checks}
+
+
+def _add_bar_error(report, name, mask, columns):
+    rows = columns.loc[mask]
+    if rows.empty:
+        report.add_check(name, True)
+        return
+    sample = rows.iloc[-1]
+    values = ", ".join(f"{field}={value}" for field, value in sample.items())
+    day = pd.Timestamp(rows.index[-1]).date()
+    report.add_check(name, False, f"{len(rows)} 行异常，最近 {day}（{values}）", "error")
+
+
+def _scheduled_session(symbol, info, day, now):
+    if symbol.endswith((".SS", ".SZ", ".HK")):
+        return asian_session_status(symbol, day, now)
+    exchange = info.get("exchange")
+    if exchange:
+        us_equity = exchange in {"NYQ", "NMS", "NGM", "NCM", "ASE", "PCX", "BTS"}
+    else:
+        us_equity = (info.get("quoteType") in (None, "EQUITY", "ETF")
+                     and re.fullmatch(r"[A-Z]{1,6}(?:-[A-Z])?", symbol))
+    if not us_equity:
+        return None
+    if day.weekday() >= 5:
+        return "closed"
+    if CALENDAR_START <= day <= CALENDAR_END:
+        hours = session_hours(day)
+        if hours is None:
+            return "closed"
+        return "trading" if now >= hours[1] else "pending"
+    return None
+
+
+def _zero_volume_reason(symbol, info, stamp, row, now):
+    """Use instrument metadata and the session of this bar, even for historical data."""
+    if symbol.startswith("^") or info.get("quoteType") == "INDEX":
+        return "指数，成交量字段可为零", False
+
+    day = pd.Timestamp(stamp).date()  # daily indices carry the exchange's session date
+    status = str(row.get("session_status", "")).strip().lower()
+    if status not in {"trading", "closed", "halted"}:
+        status = _scheduled_session(symbol, info, day, now)
+    if status == "pending":
+        return "该交易时段尚未结束，成交量待确认", True
+    if status in {"closed", "halted"}:
+        label = "休市" if status == "closed" else "停牌"
+        if row["high"] != row["low"]:
+            return f"{label}记录有价格波动，请核对", True
+        return f"{label}，平价零量", False
+    if status == "trading":
+        return "交易日零成交量，请核对停牌记录或行情源", True
+    return "交易状态待核实，请核对交易日历或停牌记录", True
+
+
+def _check_zero_volume(report, symbol, df, info, now):
+    zeros = df.loc[df["volume"].eq(0)]
+    report.metrics["zero_volume_rows"] = len(zeros)
+    if zeros.empty:
+        report.add_check("零成交量", True, "各行均有成交量")
+        return
+    groups = {}
+    for stamp, row in zeros.iterrows():
+        reason = _zero_volume_reason(symbol.upper(), info, stamp, row, now)
+        groups.setdefault(reason, []).append(pd.Timestamp(stamp).date())
+    for (reason, warn), dates in groups.items():
+        detail = f"{reason}（{len(dates)} 行，最近 {max(dates)}）"
+        report.add_check("零成交量", not warn, detail, "warning" if warn else "info")
+
 
 def validate_all(symbol: str, df: pd.DataFrame, info: dict, live_price: Optional[float] = None) -> DataQualityReport:
-    """
-    全量数据验证（8项检查）。
-
-    检查项:
-    1. 数据非空 + 必要列
-    2. 价格有效性（>0, 无极端跳空）
-    3. 数据时效性（距最新交易日天数）
-    4. info vs history 收盘价一致性
-    5. 货币单位检查
-    6. 市场状态提醒（盘前/盘后/已收盘）
-    7. 拆股/分红检测
-    8. 生成富途交叉验证卡片
-    """
+    """核对 OHLCV 原始数据后再执行时效与行情源检查。"""
     report = DataQualityReport()
 
     if df is None or df.empty:
@@ -62,13 +129,25 @@ def validate_all(symbol: str, df: pd.DataFrame, info: dict, live_price: Optional
         report.add_check("必要列", False, f"缺少: {missing}", "error")
         return report
 
-    # --- 2. 价格有效性 ---
-    # 负价格/零价格
-    bad = (df["close"] <= 0).sum()
-    if bad > 0:
-        report.add_check("价格有效性", False, f"{bad} 行收盘价 ≤ 0", "error")
-    else:
-        report.add_check("价格有效性", True, "所有价格 > 0")
+    prices = ["open", "high", "low", "close"]
+    numeric = df[required].apply(pd.to_numeric, errors="coerce")
+    ohlc = numeric[prices]
+    invalid_price = (ohlc.isna() | ~np.isfinite(ohlc) | ohlc.le(0)).any(axis=1)
+    _add_bar_error(report, "价格有效性", invalid_price, df[prices])
+
+    high, low = ohlc["high"], ohlc["low"]
+    outside = (ohlc["open"].gt(high) | ohlc["close"].gt(high) |
+               ohlc["open"].lt(low) | ohlc["close"].lt(low) | low.gt(high))
+    _add_bar_error(report, "日内价格范围", outside & ~invalid_price, df[prices])
+    volume = numeric["volume"]
+    _add_bar_error(report, "成交量有效性", volume.isna() | ~np.isfinite(volume) | volume.lt(0), df[["volume"]])
+    if report.errors:
+        return report
+    report.can_analyze = True
+    now_utc = datetime.now(timezone.utc)
+    # Retain optional per-bar metadata from local CSVs.
+    df = df.assign(**{field: numeric[field] for field in required})
+    _check_zero_volume(report, symbol, df, info, now_utc)
 
     # 极端跳空 (>20% 单日)
     returns = df["close"].pct_change().dropna()
@@ -82,7 +161,6 @@ def validate_all(symbol: str, df: pd.DataFrame, info: dict, live_price: Optional
 
     # --- 3. 数据时效性 ---
     last_date = df.index[-1]
-    now_utc = datetime.now(timezone.utc)
 
     if hasattr(last_date, 'tz') and last_date.tz is not None:
         last_date_ts = last_date.tz_convert('UTC').replace(tzinfo=None)
@@ -220,7 +298,9 @@ def generate_health_banner(report: DataQualityReport) -> str:
         return f"🔴 数据异常 ({len(report.errors)}个错误)"
     if report.has_warnings():
         return f"🟡 数据可用 ({len(report.warnings)}个告警)"
-    return "🟢 数据健康（8项检查全通过）"
+    if not report.checks:
+        return "⚪ 未验证"
+    return f"🟢 数据健康（{len(report.checks)}项检查通过）"
 
 
 def print_validation_log(report: DataQualityReport):

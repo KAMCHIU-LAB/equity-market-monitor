@@ -83,10 +83,10 @@ flowchart LR
     A2 --> B2["akshare\nA股 / 港股"]
     B1 --> B3["multi_fetcher.py\n统一 OHLCV"]
     B2 --> B3
-    B3 --> C["指标与信号分析\n技术面 | 基本面 | 估值\n情绪 | 期权 | 大盘对标 | 价位"]
+    B3 --> CHECK["数据检查与人工核对卡"]
+    CHECK -->|日线有效| C["指标与信号分析\n技术面 | 基本面 | 估值\n情绪 | 期权 | 大盘对标 | 价位"]
     C --> D1["综合评分\n0-100"]
     D1 --> D2["Rich 终端报告\nJSON 导出 | 告警规则"]
-    B3 --> CHECK["数据检查与人工核对卡"]
     CHECK --> D2
     EXTRA["行业轮动与大盘状态\n独立报告"] --> D2
 ```
@@ -265,6 +265,10 @@ A股:
 
 ### 数据核对卡
 
+工具在评分前逐行检查日线。开盘价或收盘价超出当天高低范围、价格非正或非有限、成交量缺失或为负或非有限时，终端显示异常日期和数值，并跳过该标的评分。`--json` 为每个完成校验的标的输出 `data_quality`，包含 `status`、`errors`、`warnings` 和逐项 `checks`。输入错误的标的没有 `score` 字段。
+
+交易日零成交量、交易状态未确认时的零成交量均标黄。已确认休市或全天停牌的平价零量会注明原因，同样情形若有日内价格波动则标黄。指数可能没有对应成交量。内置工作日日历覆盖美股 2026–2028 年、沪深港股 2026 年。本地 CSV 可用逐行 `session_status` 标记 `trading`、`closed` 或 `halted`。覆盖期外的工作日若无法确认状态，零成交量仍标黄。离线回归命令为 `python -m unittest discover -s tests`。
+
 每份报告顶部展示，供人工与券商或另一来源核对。程序执行异常筛查及字段一致性检查，并未自动与独立供应商核验价格。
 
 | 字段 | 说明 |
@@ -351,7 +355,7 @@ equity-market-monitor/
 ├── options_flow.py        # 期权资金流 (P/C 比率、异常活动)
 ├── market_context.py      # 大盘对标、相对强度
 ├── valuation_history.py   # 历史估值分位
-├── data_validator.py      # 数据质量校验(8 项)
+├── data_validator.py      # 日线行情与数据源校验
 ├── multi_fetcher.py       # 多数据源分发器
 ├── data_fetcher.py        # 原始数据拉取(含重试)
 ├── cache.py               # 本地文件缓存(TTL 由调用方决定)

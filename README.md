@@ -83,10 +83,10 @@ flowchart LR
     A2 --> B2["akshare\nA-share / HK"]
     B1 --> B3["multi_fetcher.py\nUnified OHLCV"]
     B2 --> B3
-    B3 --> C["Indicators + Signal Analysis\nTechnical | Fundamental | Valuation\nSentiment | Options | Context | Levels"]
+    B3 --> CHECK["Data Checks + Manual Review Card"]
+    CHECK -->|Valid bars| C["Indicators + Signal Analysis\nTechnical | Fundamental | Valuation\nSentiment | Options | Context | Levels"]
     C --> D1["Composite Score\n0-100"]
     D1 --> D2["Rich Terminal Report\nJSON Export | Alert Rules"]
-    B3 --> CHECK["Data Checks + Manual Review Card"]
     CHECK --> D2
     EXTRA["Sector Rotation + Market Regime\nSeparate reports"] --> D2
 ```
@@ -265,6 +265,10 @@ A-Share:
 
 ### Data Review Card
 
+Daily bars are checked before scoring. An open or close outside the day's low–high range, a nonpositive or nonfinite price, or a missing, negative or nonfinite volume stops the affected symbol. The terminal gives the date and values. In `--json`, each validated symbol has a `data_quality` object with `status`, `errors`, `warnings` and `checks`. An input error omits that symbol's score.
+
+Zero volume on a scheduled session or an unconfirmed date gives a warning. Flat bars on a confirmed closure or full-day suspension are identified in the report. A moving price on either is flagged. Indices can have no reported volume. The built-in weekday calendars cover US equities in 2026–2028 and mainland China and Hong Kong equities in 2026. A local CSV can supply `session_status` per row as `trading`, `closed` or `halted`. Outside calendar coverage, an unconfirmed weekday zero stays yellow. Run the offline regression tests with `python -m unittest discover -s tests`.
+
 Displayed at the top of every report for manual comparison with a broker or another source. The program checks anomalies and field consistency; it does not automatically verify prices against an independent provider.
 
 | Field | Description |
@@ -351,7 +355,7 @@ equity-market-monitor/
 ├── options_flow.py        # Options flow (P/C ratio, unusual activity)
 ├── market_context.py      # Benchmark comparison, relative strength
 ├── valuation_history.py   # Historical valuation percentile
-├── data_validator.py      # Data quality checks (8-point)
+├── data_validator.py      # Daily bar and source quality checks
 ├── multi_fetcher.py       # Multi-source data dispatcher
 ├── data_fetcher.py        # Raw data fetching with retry logic
 ├── cache.py               # Local file cache (caller-specific TTL)
