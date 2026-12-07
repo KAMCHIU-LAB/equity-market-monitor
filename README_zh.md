@@ -121,6 +121,12 @@ flowchart LR
 
 美股后段六只股票回放共发出 131 次方向判断，20 日命中率为 49.62%，对同一批样本恒判上涨的命中率为 67.18%。本次技术面与关键价位回放未通过预测门槛。[回放协议](evaluation/protocol.md) · [各周期结果](evaluation/score_replay.json) · [前向观察记录](evaluation/forward_observations.md)
 
+另外四只股票 GE、IBM、KO、T 在 2013–2023 年产生 5,577 次判断，命中率为 48.13%，同批恒判上涨为 51.84%。配对差为 −3.71 个百分点，95% 区间为 −11.20 至 +3.32 个百分点。方向分继续用于解释触发的规则。[冻结协议](evaluation/score_transfer_protocol.md) · [混淆矩阵与各股结果](evaluation/score_transfer_result.json)
+
+美股个股报告另列过去 20 个已完成交易日的已实现年化波动率，使用含拆股与现金分配调整的收盘价。在 10 只股票的近期回放中，短窗口估计未来 20 日波动的平均绝对误差为 7.29 个年化波动百分点，一年基线为 6.38。字段 `snapshot.realized_volatility_20d_annualized_pct` 只描述已发生波动。[波动检验协议](evaluation/volatility_protocol.md) · [分期误差](evaluation/volatility_result.json)
+
+固定六股前向观察可持续采集、自动归档到期价格，并在 120 个入场日之后进行一次完整审核。进度包含漏采和不可核验的样本。运行方式见[前向采集与结算](evaluation/forward_observations.md)及[期末审核协议](evaluation/forward_review_protocol.md)。
+
 固定六只美股的前向采集命令会在本地目录保存各标的的入账或拒绝结果。
 
 ```sh

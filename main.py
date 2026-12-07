@@ -44,6 +44,8 @@ from local_data import load_local_data
 from indicators import calc_all_indicators
 from patterns import detect_all_patterns
 from signals import detect_all_signals as detect_technical_signals
+from stock_risk import volatility_snapshot
+from index_market_sessions import EASTERN
 from fundamentals import get_fundamental_data
 from fundamentals_cn import get_fundamental_data_cn
 from sentiment import get_news_sentiment
@@ -295,6 +297,11 @@ def analyze_symbol(symbol: str, verbose: bool = True, use_local: bool = False, *
 
     # 附加验证和历史估值数据
     analysis.update(metadata)
+    verified_us_equity = (data_mode == "provider" and market == "us" and ticker_info.get("quoteType") == "EQUITY"
+                          and ticker_info.get("currency") == "USD"
+                          and ticker_info.get("exchange") not in (None, "", "LOCAL", "N/A", "us")
+                          and _calendar_zone(symbol, ticker_info) == EASTERN)
+    analysis["snapshot"]["realized_volatility_20d_annualized_pct"] = volatility_snapshot(df) if verified_us_equity else None
     analysis["score_status"] = "descriptive"
     analysis["observed_at"] = datetime.now(timezone.utc).isoformat()
     analysis["live_info"] = live_info

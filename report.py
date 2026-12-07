@@ -260,6 +260,11 @@ def _print_technical_snapshot(snapshot: dict):
     chg = f"{change:+.2f}%" if change is not None else "—"
     _add("最新价", f"{_cur}{s.get('price', 'N/A')}", f"5日涨跌 {chg}")
 
+    if "realized_volatility_20d_annualized_pct" in s:
+        vol = s["realized_volatility_20d_annualized_pct"]
+        _add("已实现波动率", f"{vol:.2f}%" if vol is not None else "—",
+             "近20个交易日 · 年化" if vol is not None else "需完整的美股复权收盘价")
+
     for field in ("MA50", "MA200"):
         mean = s.get(field)
         if mean is None or s.get("price") is None:

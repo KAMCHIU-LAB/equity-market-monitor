@@ -1,0 +1,279 @@
+{
+  "by_symbol": {
+    "GE": {
+      "always_up_same_rows": 0.46931894807821983,
+      "called": 1483,
+      "called_dates": 1483,
+      "confusion_matrix": {
+        "called_down": {
+          "actual_down": 610,
+          "actual_up": 572
+        },
+        "called_up": {
+          "actual_down": 177,
+          "actual_up": 124
+        }
+      },
+      "coverage": 0.5490559052202888,
+      "dispositions": {
+        "called": 1483,
+        "flat_outcome": 9,
+        "missing_prices": 0,
+        "neutral": 1218,
+        "quality_rejected": 0,
+        "right_censored": 20,
+        "spin_off": 38
+      },
+      "down_calls": 1182,
+      "eligible": 2701,
+      "eligible_dates": 2701,
+      "hit": 0.4949426837491571,
+      "hit_minus_always_up": 0.02562373567093729,
+      "paired_95_interval": [
+        -0.09593580805252055,
+        0.13992076362808695
+      ],
+      "score_bands": {
+        "bearish": {
+          "n": 1187,
+          "up_share": 0.4818871103622578
+        },
+        "bullish": {
+          "n": 303,
+          "up_share": 0.40924092409240925
+        }
+      },
+      "stock_dates": 2768,
+      "up_calls": 301
+    },
+    "IBM": {
+      "always_up_same_rows": 0.519650655021834,
+      "called": 1374,
+      "called_dates": 1374,
+      "confusion_matrix": {
+        "called_down": {
+          "actual_down": 529,
+          "actual_up": 577
+        },
+        "called_up": {
+          "actual_down": 131,
+          "actual_up": 137
+        }
+      },
+      "coverage": 0.5036656891495601,
+      "dispositions": {
+        "called": 1374,
+        "flat_outcome": 1,
+        "missing_prices": 0,
+        "neutral": 1354,
+        "quality_rejected": 0,
+        "right_censored": 20,
+        "spin_off": 19
+      },
+      "down_calls": 1106,
+      "eligible": 2728,
+      "eligible_dates": 2728,
+      "hit": 0.4847161572052402,
+      "hit_minus_always_up": -0.034934497816593885,
+      "paired_95_interval": [
+        -0.155357574536664,
+        0.07928174770965464
+      ],
+      "score_bands": {
+        "bearish": {
+          "n": 1107,
+          "up_share": 0.5212285456187895
+        },
+        "bullish": {
+          "n": 268,
+          "up_share": 0.5111940298507462
+        }
+      },
+      "stock_dates": 2768,
+      "up_calls": 268
+    },
+    "KO": {
+      "always_up_same_rows": 0.6117556071152359,
+      "called": 1293,
+      "called_dates": 1293,
+      "confusion_matrix": {
+        "called_down": {
+          "actual_down": 377,
+          "actual_up": 620
+        },
+        "called_up": {
+          "actual_down": 125,
+          "actual_up": 171
+        }
+      },
+      "coverage": 0.4720700985761227,
+      "dispositions": {
+        "called": 1293,
+        "flat_outcome": 9,
+        "missing_prices": 0,
+        "neutral": 1446,
+        "quality_rejected": 0,
+        "right_censored": 20,
+        "spin_off": 0
+      },
+      "down_calls": 997,
+      "eligible": 2739,
+      "eligible_dates": 2739,
+      "hit": 0.4238205723124517,
+      "hit_minus_always_up": -0.18793503480278423,
+      "paired_95_interval": [
+        -0.2914273459657561,
+        -0.07833157360257219
+      ],
+      "score_bands": {
+        "bearish": {
+          "n": 1001,
+          "up_share": 0.6193806193806194
+        },
+        "bullish": {
+          "n": 297,
+          "up_share": 0.5757575757575758
+        }
+      },
+      "stock_dates": 2768,
+      "up_calls": 296
+    },
+    "T": {
+      "always_up_same_rows": 0.4835318850735809,
+      "called": 1427,
+      "called_dates": 1427,
+      "confusion_matrix": {
+        "called_down": {
+          "actual_down": 582,
+          "actual_up": 536
+        },
+        "called_up": {
+          "actual_down": 155,
+          "actual_up": 154
+        }
+      },
+      "coverage": 0.5238619676945668,
+      "dispositions": {
+        "called": 1427,
+        "flat_outcome": 5,
+        "missing_prices": 0,
+        "neutral": 1297,
+        "quality_rejected": 0,
+        "right_censored": 20,
+        "spin_off": 19
+      },
+      "down_calls": 1118,
+      "eligible": 2724,
+      "eligible_dates": 2724,
+      "hit": 0.5157673440784863,
+      "hit_minus_always_up": 0.0322354590049054,
+      "paired_95_interval": [
+        -0.08567709505435828,
+        0.14632617388526742
+      ],
+      "score_bands": {
+        "bearish": {
+          "n": 1120,
+          "up_share": 0.4785714285714286
+        },
+        "bullish": {
+          "n": 309,
+          "up_share": 0.49838187702265374
+        }
+      },
+      "stock_dates": 2768,
+      "up_calls": 309
+    }
+  },
+  "criteria": {
+    "at_least_250_calls": true,
+    "at_least_60_called_dates": true,
+    "both_directions": true,
+    "high_band_greater_up_share": false,
+    "positive_lower_paired_bound": false
+  },
+  "dates": [
+    "2013-01-02",
+    "2023-12-29"
+  ],
+  "evaluator_sha256": "b4a6154b2dd059b3139cc6a0d943a2e608d207c037b911fca9e346add639ff60",
+  "forecast_status": "unvalidated",
+  "horizon": 20,
+  "input_sha256": {
+    "px_GE.json.gz": "3a7c92927976a33c8e02b84a46d9fecac2c6b812456e7b2a667bd397b1dcc4de",
+    "px_IBM.json.gz": "2b8e5fb6fe5c027db001c0fde36d0f9f09882ef678c90f37e6ee5942f80f3ecc",
+    "px_KO.json.gz": "7e16ee9e7ec2015e96e4a897ac94ef58f981996bcaccb330b14e8ec406b575a8",
+    "px_SPY.json.gz": "f0550b5460da9956ce9316d3447cdaf9d63fff481f3d7519f7cf3f3c31f67cac",
+    "px_T.json.gz": "413ca3ffeca69735b1b925103363fe340c6be5a44331bbf373d2b65c8591b354",
+    "replay_score.py": "4a816eb291f4a569505eb78aaf45b5e5c363d6d23a06f33b3e9812d457c94edb"
+  },
+  "libraries": {
+    "numpy": "2.5.1",
+    "pandas": "3.0.5",
+    "python": "3.12.13",
+    "scipy": "1.18.0"
+  },
+  "pooled": {
+    "always_up_same_rows": 0.5183790568405953,
+    "called": 5577,
+    "called_dates": 2539,
+    "confusion_matrix": {
+      "called_down": {
+        "actual_down": 2098,
+        "actual_up": 2305
+      },
+      "called_up": {
+        "actual_down": 588,
+        "actual_up": 586
+      }
+    },
+    "coverage": 0.512027175908924,
+    "dispositions": {
+      "called": 5577,
+      "flat_outcome": 24,
+      "missing_prices": 0,
+      "neutral": 5315,
+      "quality_rejected": 0,
+      "right_censored": 80,
+      "spin_off": 76
+    },
+    "down_calls": 4403,
+    "eligible": 10892,
+    "eligible_dates": 2748,
+    "hit": 0.4812623274161736,
+    "hit_minus_always_up": -0.037116729424421735,
+    "paired_95_interval": [
+      -0.11203023811531933,
+      0.03321227628261375
+    ],
+    "score_bands": {
+      "bearish": {
+        "n": 4415,
+        "up_share": 0.522083805209513
+      },
+      "bullish": {
+        "n": 1177,
+        "up_share": 0.49787595581988103
+      }
+    },
+    "stock_dates": 11072,
+    "up_calls": 1174
+  },
+  "protocol_sha256": "fd0ecbb2cb562bd8310f5da3ae6a5619ff77bd6ca07eb791e682002efebbfdac",
+  "quality_error_checks": {},
+  "runtime_code_sha256": {
+    "analyzer.py": "b57ad7225bb94bcc1deaaef24ec057f80e189e77e147d36803e6149afc8e67be",
+    "config.py": "ec61e9108accc5780bc9d219edd5c426b9362b60d703da2169f37d4633eb14e4",
+    "data_validator.py": "c2135c1ac377e155d4f23b653032d6d673fb38b771a91926296d3ce417d7c3ba",
+    "equity_asia_sessions.py": "48d43e1dc6da1c809219c08d5da372846a95fb1add474c692aa9a6b24ac36595",
+    "index_market_sessions.py": "075f34e8a06fc9bd49ccd62cf1f0c4c886c15af18ff4d78e624bd2ae0b7badbe",
+    "indicators.py": "a9d78afab1c9cd530ebb124a57d0fbe189cea64a62d31c71fac3b2a5b838852c",
+    "levels.py": "75484c3e5dcbd917f1b9cfdb4418382362bbf8163e337c503aa685d6d825840c",
+    "patterns.py": "004f585522341322cd136543c448a70503013bcaa52763b57aae17a7c311d807",
+    "signals.py": "430e2e3bb1adc3688f9b228b6af07b5cf68a81c13f8a0952421b60a71e8cb921"
+  },
+  "scope": "retrospective US technical and price-level transfer",
+  "score_version": "direction-v2",
+  "sessions": 2768,
+  "transfer_gate_passed": false
+}

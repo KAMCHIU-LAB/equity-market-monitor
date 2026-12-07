@@ -121,6 +121,12 @@ In per-symbol JSON, `score_evidence` gives the rule version, the weights on each
 
 The later six-stock US replay made 131 directional calls. At 20 sessions it was correct on 49.62%, compared with 67.18% for always-up on the same calls. The forecast gate failed. The replay used technical signals and price levels. [Protocol](evaluation/protocol.md) · [Results by horizon](evaluation/score_replay.json) · [Forward observation log](evaluation/forward_observations.md)
 
+A separate historical transfer check on GE, IBM, KO and T produced 5,577 directional calls over 2013–2023. Accuracy was 48.13% against 51.84% for always-up on the same observations. The paired difference was −3.71 percentage points, with a 95% interval of −11.20 to +3.32. The score remains a description of triggered rules. [Frozen protocol](evaluation/score_transfer_protocol.md) · [Confusion matrix and per-stock results](evaluation/score_transfer_result.json)
+
+US equity reports also show annualized realized volatility over 20 completed sessions, using dividend- and split-adjusted closes. In the recent ten-stock check, the short-window estimate of volatility over the next 20 sessions had a mean absolute error of 7.29 annualized volatility points versus 6.38 for the one-year baseline. The output field `snapshot.realized_volatility_20d_annualized_pct` describes observed volatility. [Volatility protocol](evaluation/volatility_protocol.md) · [Errors by period](evaluation/volatility_result.json)
+
+The fixed six-stock forward study supports recurring capture, archiving of matured prices, and a single review after 120 entry dates. Progress includes missed and unverifiable observations. [Collection and settlement](evaluation/forward_observations.md) · [Final review protocol](evaluation/forward_review_protocol.md)
+
 To collect the fixed six-stock US cohort, run the following from the project root. The local directory retains each symbol’s capture or rejection.
 
 ```sh

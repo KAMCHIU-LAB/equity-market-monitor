@@ -45,7 +45,7 @@ def _fetch_yfinance(symbol: str, period: str = "6mo") -> pd.DataFrame:
     ticker = yf.Ticker(symbol)
     for attempt in range(3):
         try:
-            df = ticker.history(period=period, interval="1d", keepna=True)
+            df = ticker.history(period=period, interval="1d", keepna=True, auto_adjust=True)
             break
         except YFRateLimitError:
             delay = 15 * (2 ** attempt) + random.uniform(0, 5)

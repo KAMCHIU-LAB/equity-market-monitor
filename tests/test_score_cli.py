@@ -158,6 +158,32 @@ class ScoreCliTests(unittest.TestCase):
         self.assertEqual(a["data_quality"]["status"], "ok")
         self.assertEqual(a["score"], 50)
 
+    def test_realized_volatility_is_descriptive_and_requires_verified_sessions(self):
+        from index_market_sessions import session_hours
+        bars = self.bars()
+        bars = bars.loc[[bool(session_hours(d.date())) for d in bars.index]]
+        with ExitStack() as stack:
+            info = {"exchange": "NMS", "currency": "USD", "quoteType": "EQUITY"}
+            stack.enter_context(patch.object(main.yf, "Ticker", return_value=SimpleNamespace(info=info)))
+            for getter in ("get_fundamental_data", "get_news_sentiment", "get_options_analysis",
+                           "get_market_context", "get_historical_valuation"):
+                stack.enter_context(patch.object(main, getter, return_value={}))
+            fetch = stack.enter_context(patch.object(main, "fetch_stock_data_multi", return_value=bars))
+            live = self.cli("AAPL", machine=True, local=False)["AAPL"]
+            self.assertEqual(live["snapshot"]["realized_volatility_20d_annualized_pct"], 0.0)
+            self.assertEqual(live["score"], 50)
+            self.assertIn("已实现波动率", self.cli("AAPL", local=False))
+            info["quoteType"] = "ETF"
+            etf = self.cli("AAPL", machine=True, local=False)["AAPL"]
+            self.assertIsNone(etf["snapshot"]["realized_volatility_20d_annualized_pct"])
+            info["quoteType"] = "EQUITY"
+            fetch.return_value = bars.drop(bars.index[-5])
+            gap = self.cli("AAPL", machine=True, local=False)["AAPL"]
+            self.assertIsNone(gap["snapshot"]["realized_volatility_20d_annualized_pct"])
+        bars.to_csv(self.folder / "AAPL.csv")
+        local = self.cli("AAPL", machine=True)["AAPL"]
+        self.assertIsNone(local["snapshot"]["realized_volatility_20d_annualized_pct"])
+
     def test_provider_intraday_uses_previous_completed_session_only(self):
         self.clock.now.return_value = datetime(2026, 12, 7, 15, 30, tzinfo=timezone.utc)
         bars = self.bars()

@@ -20,6 +20,10 @@ The six-stock extension used previously frozen prices. It had 131 calls across 4
 
 **Fundamental inputs.** Trailing and forward P/E are recorded separately. A loss or missing trailing earnings cannot generate a cheap-P/E vote. For comparable cumulative income statement figures, mainland TTM revenue and profit use the previous fiscal year plus current year-to-date minus prior-year year-to-date. Kweichow Moutai’s consolidated operating revenue for the twelve months through 2026-09-30 independently reconciles to CNY 174,433,934,764.98. Hong Kong profitability ratios use their stated percentage units. Revenue without a verified currency is left unavailable. [2025 annual report, p. 61](https://static.cninfo.com.cn/finalpage/2026-04-17/1225114741.PDF#page=61) · [2026 third-quarter report, p. 8](https://static.cninfo.com.cn/finalpage/2026-10-31/1225649896.PDF#page=8) · [Provider fields](https://akshare.akfamily.xyz/data/stock/stock_quote.html)
 
+## Additional checks and ongoing observations
+
+The transfer test, volatility study and forward review have separate frozen samples, targets and criteria. Direction uses the price change from first executable open to twentieth close. Volatility uses log returns on adjusted closing prices. File fingerprints and paired intervals appear in the [transfer results](evaluation/score_transfer_result.json), [volatility results](evaluation/volatility_result.json) and [forward review protocol](evaluation/forward_review_protocol.md).
+
 ## Review the inputs
 
 Historical prices and fundamentals are retrieved through third-party interfaces. Match the instrument, session, timestamp, currency and adjustment convention before comparing two series. For earnings and valuations, check the fiscal period, trailing or forward basis, and any one-off items. Analyst consensus depends on coverage and update dates. Option volume and open interest need the expiry and observation time to be meaningful. The market dispatcher selects a source for each market. The cross-check card prompts the reader to inspect the data. [Fetcher](multi_fetcher.py) · [Cache](cache.py)

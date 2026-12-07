@@ -20,6 +20,10 @@
 
 **财报口径核对。** 美股滚动市盈率与前瞻市盈率分别取值。亏损或缺少滚动盈利时，行业市盈率比较不会产生低估票。A 股把上年全年加本年累计再减上年同期累计，求得期间可比的滚动收入和利润。贵州茅台 2026-09-30 的独立核对值为营业总收入 174,433,934,764.98 元。港股的净利率及 ROE 使用接口声明的百分比，币种未明的收入保留缺失。 [2025 年报第 61 页](https://static.cninfo.com.cn/finalpage/2026-04-17/1225114741.PDF#page=61) · [2026 年三季报第 8 页](https://static.cninfo.com.cn/finalpage/2026-10-31/1225649896.PDF#page=8) · [接口字段](https://akshare.akfamily.xyz/data/stock/stock_quote.html)
 
+## 补充验证与连续观察
+
+四股迁移检验、波动检验和六股前向审核分别冻结了样本、目标及门槛。方向采用下一次可执行开盘至第 20 日收盘的价格收益。波动采用调整收盘价的日对数收益。完整源文件、档案指纹和配对区间见[方向检验](evaluation/score_transfer_result.json)、[波动检验](evaluation/volatility_result.json)和[前向审核](evaluation/forward_review_protocol.md)。
+
 ## 1. 数据来源与核验层次
 
 行情与基本面经第三方接口获取，入口见 [data_fetcher.py](data_fetcher.py) 和 [multi_fetcher.py](multi_fetcher.py)，缓存逻辑见 [cache.py](cache.py)。不同接口、市场和字段可能采用不同时间点、复权方式、货币及统计口径；本项目未测定各字段的更新延迟。

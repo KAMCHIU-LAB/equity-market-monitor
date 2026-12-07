@@ -54,3 +54,16 @@ python -m evaluation.forward_observations settle --db "$HOME/equity-observations
 分数 ≥60 判涨，<40 判跌。中间档单列为 `neutral`。有方向但实际涨跌为零的样本单列为 `flat_called`。其余有方向且已结算的样本计入 `paired`。报告分别列出偏多、偏空次数，方向判断命中数以及同一批样本上恒判上涨的命中数。命中率使用同一分母。
 
 结果始终带 `forecast_status=unvalidated`。同一标的相邻日期可能共享未来价格窗口，多只股票也可能同向波动。扩大样本量不自动提供独立验证或交易收益证据。该入口仅记录与结算，数据获取、授权来源和采集时段由操作者决定。
+
+## 运行固定六股的连续验证
+
+同一条命令适合手动运行或由本机日程触发。DIR 是存有首批原始报告和正式账本的私有目录，FROZEN_REPO 是首批评分程序的干净、固定版本。先在当前项目根目录设置这两个路径。启动前核对运行环境能读取两个目录。
+
+```sh
+python -m evaluation.forward_cycle --directory "$DIR" --capture-repo "$FROZEN_REPO"
+python -m evaluation.review_forward --directory "$DIR"
+```
+
+每次循环按美东交易时段检查名单，重复运行保留已登记的观察；收市日线发布后或下一交易日开盘前补采。到期行情取自 Yahoo 常规时段的开盘、收盘价和公司行动，原始响应和派生 CSV 均归档并校验哈希。在某只股票缺价或供应商修订历史时，会留下待核验记录，其他股票仍可继续。只运行到期价格刷新可用 `python -m evaluation.refresh_forward --directory "$DIR"`。
+
+进度写入 DIR 下的 `forward-status.md` 和 `forward-latest.json`。状态只显示观察和结算数量。按冻结日历，最后入场日为 2027-06-01，最后一个 20 日标签在 2027-06-29 收盘后到期，补价截止及唯一正式审核时点为 2027-07-07 16:30 美东时间。期末证据与判定保存在 `reviews/`；循环另存 `forward-final.json`，之后停止采集和结算。运行依赖电脑登录、行情连接与可用的本地档案。[完整冻结规则](forward_review_protocol.md)

@@ -41,7 +41,7 @@ class ProviderBarTests(unittest.TestCase):
         self.assertTrue(pd.isna(result["close"].iloc[1]))
         self.assertTrue(result.iloc[-1][["open", "high", "low", "close"]].isna().all())
         self.assertNotRegex(out.getvalue().lower(), r"\bnan\b")
-        ticker.history.assert_called_once_with(period="6mo", interval="1d", keepna=True)
+        ticker.history.assert_called_once_with(period="6mo", interval="1d", keepna=True, auto_adjust=True)
 
     def test_normal_us_provider_entry_quarantines_a_missing_completed_close(self):
         for position in (5, -1):
