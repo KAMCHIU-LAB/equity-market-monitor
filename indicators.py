@@ -5,6 +5,8 @@
 涵盖：MA, BOLL, RSI, MACD, KDJ, 成交量指标。
 """
 
+from math import isclose
+
 import numpy as np
 import pandas as pd
 from config import (
@@ -12,6 +14,13 @@ from config import (
     RSI_PERIOD, MACD_FAST, MACD_SLOW, MACD_SIGNAL,
     KDJ_PERIOD, KDJ_K, KDJ_D, VOL_MA_PERIOD,
 )
+
+
+def compare_indicator(left: float, right: float) -> int:
+    """Three-way comparison, ignoring floating-point noise in calculated indicators."""
+    if isclose(left, right, rel_tol=1e-12, abs_tol=1e-12):
+        return 0
+    return 1 if left > right else -1
 
 
 def calc_ma(df: pd.DataFrame, periods: list[int] = None) -> pd.DataFrame:

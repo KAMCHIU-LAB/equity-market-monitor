@@ -8,7 +8,7 @@
 
 面向 **美股 / A股 / 港股** 三大市场的规则分析引擎。汇总技术面、基本面、历史估值、新闻、期权、大盘对标和关键价位信号生成评分；数据检查、行业轮动和大盘状态报告提供辅助信息与核验提示。
 
-**无需 API Key,无需数据库,开箱即用** —— 基于 Python 3.10+ 与 yfinance + akshare。
+个股报告基于 Python 3.10+、yfinance 和 akshare，无需 API Key。前向观察和个人决策对照按需使用本地 SQLite。
 
 评分是规则汇总，不是校准后的概率或经验证的收益预测。数据检查范围与方法限制见[数据质量说明](AUDIT.md)。
 
@@ -16,9 +16,11 @@
 
 ### 安装依赖
 
-使用 Python 3.10+，在项目根目录执行以下命令（macOS / Linux）：
+以下命令适用于 macOS 或 Linux 上的 Python 3.10+。
 
 ```bash
+git clone https://github.com/KAMCHIU-LAB/equity-market-monitor.git
+cd equity-market-monitor
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -55,9 +57,9 @@ python main.py --market-status         # 大盘状态灯
 python main.py --all                   # 一键全量分析
 ```
 
-`--local` 优先读取 `.cache/<symbol>.csv`，文件不存在时生成合成价格数据；它跳过个股外部数据，结果用于演示，不代表当前行情。`--sector`、`--market-status` 和 `--all` 中对应的阶段仍需联网。
+`--local` 读取 `.cache/<symbol>.csv`，缺少文件时生成合成样例。这两种模式均跳过外部个股数据。`data_mode` 区分行情接口 `provider`、本地 CSV `local_csv` 和合成样例 `synthetic`。缺少来源标记的旧文件也归为 `local_csv`，需要单独核实来源及复权口径。`--sector`、`--market-status`、`--all` 需要联网，单独运行。
 
-`--json` 将结果格式化为 JSON，但拉取数据与加载自选股的提示也可能写入 stdout。用于程序解析前需检查实际输出。
+个股 JSON 按标的返回结果。发布当前分数需要有效且足够新的日线，以及至少 60 条可用观测。数据无效或历史不足时，该标的返回 `score_status=invalid_data` 或 `insufficient_history` 及原因，并省略 `score`。完成评分的标的标记为 `score_status=descriptive`，可据 `bar_date`、`observed_at` 和逐票 `signal_votes` 核对日期与方向权重。同一批次的其他标的仍可出结果。比较分数前先看[方向分档](#评分与标签映射)和 [`score_evidence`](analyzer.py)。
 
 默认的 `watchlist.json`、`watchlist.txt` 和 `.cache/` 已被 gitignore 排除。自定义名称的自选股文件及导出报告不会自动排除；提交或分享前应检查是否包含私人持仓。
 
@@ -90,6 +92,10 @@ flowchart LR
     Score --> Output["Rich 终端报告或标准输出中的 JSON"]
     Mode -->|大盘状态或行业轮动| Market["market_status / sector_rotation"]
     Market --> Output
+    Compute -->|行情无效或不足| Output
+    WL["自选股和 SPY 复权行情"] --> DOWNS["evaluation/watchlist_stress.py"] --> MATRIX["同跌日期与逐股收益"]
+    POS["持仓市值与历史行情变动"] --> RISK["portfolio_scenarios.py 的逐笔人民币贡献"]
+    Output --> PAIR["decision_pair.py 对照原计划与读报告后的决定"]
 ```
 
 | 层次 | 职责 |
@@ -104,44 +110,52 @@ flowchart LR
 
 ### 综合评分
 
-[`calculate_composite_score`](analyzer.py) 汇总看涨与看跌信号的权重：
+`direction-v2` 描述现有数据触发的规则偏向。技术面、基本面、历史估值、新闻、期权、市场背景和关键价位均可提供信号。沪深港股的新闻和期权目前不贡献方向信号。离线模式评估技术面和关键价位。[评分实现](analyzer.py)
 
-$$
-\text{Base score} = \operatorname{clip}_{0,100}\left(\operatorname{int}\left(50 + 3\left(\sum w_{bullish} - \sum w_{bearish}\right)\right)\right)
-$$
+个股日线指标以报告采用的最近已完成交易日为准。计算历史价格分位时，用该日收盘与此前窗口的收盘比较。历史覆盖不足或缺少当日估值收盘，相应分位留空、贡献零票。美股相对强弱按完全相同的交易日比较个股和 SPY（20 个交易日）或 QQQ（5 个交易日）。沪深港股的市场背景仅展示当地指数观察值。[价格分位](valuation_history.py) · [市场背景](market_context.py)
 
-每条信号携带自己的 `weight`，中性信号不改变分数。`full_analysis` 收集技术面、基本面、历史估值、新闻情绪、期权、大盘对标和支撑阻力分析中的信号。不同市场的覆盖不同；A股/港股的新闻与期权分析目前返回中性占位信号。
+```
+原始分 = 将 int(50 + 3 × (看多权重合计 − 看空权重合计)) 限制在 0–100
+```
 
-最终分数依次应用两条规则：
-
-1. 若同时存在权重至少为 3 的看涨与看跌信号，将分数向 50 收缩：`int(50 + (base_score - 50) * 0.4)`。
-2. 应用技术趋势上限。当前 `强势下跌` 标签将评分上限设为 45；`震荡偏空` 标签不会触发该上限。
-
-`analyzer.py` 中的 `DIMENSION_WEIGHTS` 常量未参与此计算。数据质量附在个股报告中。`sector_rotation.py` 与 `market_status.py` 的输出分别生成独立报告，当前 CLI 未将其传入个股评分；`market_context.py` 则会贡献自己的基准与市场环境信号。
+每条方向信号按自身权重计票，中性观察贡献零票。多空双方各有至少一条权重 ≥3 的信号时，报告标出强冲突，方向分仍按净权重计算。同一维度内部也可以触发冲突。「强势下跌」触发独立的 45 分上限。系数、上限和分档阈值均为固定规则。行业轮动、大盘状态另有独立报告。
 
 ### 技术趋势分类
 
-`analyze_trend` 单独判断方向：
-
-| 检查 | 看涨 / 看跌票数 |
-|------|-----------------|
-| 收盘价高于 / 低于或等于 MA50 | 2 / 2 |
-| MA50 在 10 个观测间隔内变化超过 +0.5% / 低于 −0.5% | 1 / 1 |
-| MACD DIF 高于 / 低于或等于零 | 1 / 1 |
-
-缺失值跳过。先判断看涨票数 ≥3 为 `强势上涨`、≥2 为 `震荡偏多`；否则看跌票数 ≥3 为 `强势下跌`、≥2 为 `震荡偏空`，其余为 `横盘震荡`。布林中轨位置仅作辅助展示，不增加票数。
+收盘高于或低于 MA50 时，相应方向获两票。MA50 相隔十个观测的变化超过 +0.5% 或低于 −0.5% 时，相应方向获一票。MACD DIF 的正负可再贡献一票。相等时记零票。布林中轨位置作为补充信息。价格持续不变、MA50 走平且 DIF 为零时，趋势归为横盘。[趋势实现](analyzer.py)
 
 ### 评分与标签映射
 
-| 分数区间 | 信号 | 输出代码 |
-|:-------:|------|----------|
-| 80–100 | 强烈买入 | `STRONG_BUY` |
-| 60–79 | 偏多 | `BUY` |
-| 40–59 | 中性 | `HOLD` |
-| 20–39 | 偏空 | `SELL` |
-| 0–19 | 强烈卖出 | `STRONG_SELL` |
+| 最终分数 | 方向标签 | 方向代码 |
+| --- | --- | --- |
+| 80–100 | 强偏多 | `STRONG_BULLISH` |
+| 60–79 | 偏多 | `BULLISH` |
+| 40–59 | 中性 | `NEUTRAL` |
+| 20–39 | 偏空 | `BEARISH` |
+| 0–19 | 强偏空 | `STRONG_BEARISH` |
 
-阈值取自 [`config.py`](config.py) 的 `THRESHOLDS`，这些是规则标签，并非经验证的交易结果。
+个股 JSON 的 `score_evidence` 列出规则版本、多空权重、原始分 `raw_score`、强冲突和趋势封顶标记。`directional_dimensions` 仅列出实际贡献非零方向权重的维度。同一对象中的 `field_coverage` 分别标记已返回字段、缺少数据、未请求及当地市场不支持的来源。50 分既可能来自多空权重抵消，也可能是没有任何方向票，结合两侧权重和维度列表即可区分。`forecast_status` 为 `unvalidated`。历史对照须核对规则版本，旧版采用冲突缩分和买卖标签。[分档阈值](config.py)
+
+美股后段六只股票回放共发出 131 次方向判断，20 日命中率为 49.62%，对同一批样本恒判上涨的命中率为 67.18%。本次技术面与关键价位回放未通过预测门槛。[回放协议](evaluation/protocol.md) · [各周期结果](evaluation/score_replay.json) · [前向观察记录](evaluation/forward_observations.md)
+
+另外四只股票 GE、IBM、KO、T 在 2013–2023 年产生 5,577 次判断，命中率为 48.13%，同批恒判上涨为 51.84%。配对差为 −3.71 个百分点，95% 区间为 −11.20 至 +3.32 个百分点。方向分继续用于解释触发的规则。[冻结协议](evaluation/score_transfer_protocol.md) · [混淆矩阵与各股结果](evaluation/score_transfer_result.json)
+
+美股个股报告另列过去 20 个已完成交易日的已实现年化波动率，使用含拆股与现金分配调整的收盘价。在 10 只股票的近期回放中，短窗口估计未来 20 日波动的平均绝对误差为 7.29 个年化波动百分点，一年基线为 6.38。字段 `snapshot.realized_volatility_20d_annualized_pct` 只描述已发生波动。[波动检验协议](evaluation/volatility_protocol.md) · [分期误差](evaluation/volatility_result.json)
+
+固定六股前向观察可持续采集、自动归档到期价格，并在 120 个入场日之后进行一次完整审核。进度包含漏采和不可核验的样本。运行方式见[前向采集与结算](evaluation/forward_observations.md)及[期末审核协议](evaluation/forward_review_protocol.md)。
+
+固定六只美股的前向采集命令会在本地目录保存各标的的入账或拒绝结果。
+
+```sh
+python -m evaluation.observe_cohort --directory "$HOME/equity-observations"
+```
+
+## 用实际持仓和决定检验工具
+
+把同一天的持仓人民币市值与一个历史情景的逐只涨跌幅交给 `python -m evaluation.portfolio_scenarios /path/to/scenarios.json`。每笔持仓都有独立编号，同一上市证券可跨账户合并解读。输出包含已覆盖盈亏、占券商证券小计的比例、缺行情的金额和对账尾差。只有现金、证券和净值均核齐时才输出全账户情景收益。各情景固定汇率和现金价值。[输入字段与计算](evaluation/portfolio_scenarios.py) · [可运行的虚构示例](tests/test_portfolio_scenarios.py)
+
+运行 `python -m evaluation.decision_pair --help` 查看美股个人决策对照命令。阅读报告前登记原计划、起始仓位、交易窗口和费用，读后在入场前登记决定；维持原计划也保留。两条路径按相同开盘、收盘和交易费率估值。结果表示仓位决定在这些假设下带来的收益差，实际成交、股息、税费、现金利息及滑点需另核。账本请放在仓库外的个人目录。[命令与时间规则](evaluation/decision_pair.py) · [对照与迟录测试](tests/test_decision_pair.py)
+
 
 ## 行业轮动算法
 
@@ -173,26 +187,27 @@ flowchart LR
 
 ## 大盘状态灯
 
-### SPY / QQQ 规则评分
+规则综合 SPY 的均线位置、斜率、交叉、回撤和波动，以及 QQQ 的均线位置与动量。两只指数都要覆盖最近应有的完整交易日，SPY 至少有 220 根有效收盘价，QQQ 至少有 200 根。输入不足时返回 `light="unknown"`、`position_advice=null`，操作清单为空。行情齐全时，下表百分比用于规则研究。[大盘算法](market_status.py) · [仓位择时回测](evaluation/market_timing_result.json)
 
-```mermaid
-flowchart LR
-    SPY["SPY: 价格与 MA50/MA200\n均线斜率、交叉、回撤、波动率"] --> S["大盘规则评分"]
-    QQQ["QQQ: 价格与 MA50\n20日涨跌幅"] --> S
-    S --> |"≥2"| G["绿灯: 75% 或 85%"]
-    S --> |"−4 至 1"| Y["黄灯: 45% 或 60%"]
-    S --> |"≤−5"| R["红灯: 30%"]
+| 大盘分数 | 状态 | 规则中的股票仓位 |
+| --- | --- | ---: |
+| ≥5 | 牛市趋势 | 85% |
+| 2 至 4 | 温和偏多 | 75% |
+| −1 至 1 | 震荡 | 60% |
+| −4 至 −2 | 温和偏空 | 45% |
+| ≤−5 | 熊市趋势 | 30% |
+
+## 自选股在大盘下跌日的表现
+
+在项目根目录运行下列命令。报告取最近 120 个已完成美股交易日中 SPY 跌幅最大的五天，逐只列出自选股同期复权收盘收益、同跌家数及完整 120 日相对 SPY 的 β。缺少行情或超出美股范围的标的单列。指定新的私人目录即可保存行情原件、结果和中文报告。
+
+```sh
+python -m evaluation.watchlist_stress --watchlist watchlist.example.json --archive my-stress-review
 ```
 
-| 大盘分数 | 状态 | 规则仓位输出 |
-|:--------:|------|:------------:|
-| ≥5 | 绿灯 / 牛市趋势 | 85% |
-| 2–4 | 绿灯 / 偏多震荡 | 75% |
-| −1–1 | 黄灯 / 方向不明 | 60% |
-| −4–−2 | 黄灯 / 偏弱震荡 | 45% |
-| ≤−5 | 红灯 / 熊市趋势 | 30% |
+个股报告的 `score_sensitivity` 逐次移除一条实际方向票，保持其他票和趋势封顶规则固定。终端和 JSON 会列出哪些票的移除会改变显示档位或 20 日看多、看空判断。共用同一滚动市盈率的两条规则注明相同来源。[两项冻结检验](evaluation/investment_use_protocol.md) · [风险排序回测](evaluation/stress_persistence_result.json)
 
-具体权重与阈值见 [`market_status.py`](market_status.py)。SPY 或 QQQ 拉取失败时返回黄灯 / unknown，并以 60% 作为占位值。这些比例是固定规则输出，不是个性化资产配置。
+在两段独立于训练期的历史样本中，五档仓位规则回撤较浅，费后年化收益均低于固定仓位对照。十只历史大盘股的 14 对窗口中，五日跌幅预测后续风险排序的表现低于 120 日 β。两项规则都未达到事前门槛。[验收结果](AUDIT.md)
 
 ## 数据流水线
 
@@ -274,6 +289,10 @@ A股:
 
 ### 数据核对卡
 
+评分前逐行校验日线，检查必需字段、四价的有限性与正值、开收盘价的日内范围、成交量及交易日期。输入无效或明显过期时，该标的返回错误。交易日历覆盖期内按最近应收市的交易日检查时效，因此周末或假日期间上一交易日收盘仍可有效。日历覆盖以外，应查看日期及报告中的不确定性说明。行情源若附上当日尚未完成的日线，在能核实最近完整交易日时，报告使用完整日线、标出警告并通过 `ignored_partial_bar` 记录排除的当日记录。本地 CSV 按原始输入校验。终端和个股 JSON 均保留校验结果。
+
+交易日零成交量、交易状态未确认时的零成交量均标黄。已确认休市或全天停牌的平价零量会注明原因，同样情形若有日内价格波动则标黄。指数可能没有对应成交量。内置工作日日历覆盖美股 2026–2028 年、沪深港股 2026 年。本地 CSV 可用逐行 `session_status` 标记 `trading`、`closed` 或 `halted`。覆盖期外的工作日若无法确认状态，零成交量仍标黄。离线回归命令为 `python -m unittest discover -s tests`。
+
 每份报告顶部展示，供人工与券商或另一来源核对。程序执行异常筛查及字段一致性检查，并未自动与独立供应商核验价格。
 
 | 字段 | 说明 |
@@ -286,12 +305,7 @@ A股:
 
 ### 综合评分
 
-```
-██████████████████░░   可视化评分条
-Score: 92/100          0-100,越高越偏多
-Signal: 强烈买入        5 档:强烈买入/偏多/中性/偏空/强烈卖出
-Trend:  多头           三重确认:价格 vs 均线 + 均线斜率 + MACD
-```
+以 50 分为例。若 `bullish_weight` 和 `bearish_weight` 都为零且 `directional_dimensions` 为空，代表没有触发方向信号。若两侧权重都为 6，则是多空意见互相抵消。两者的分数相同，依据不同。两种情况下的 `forecast_status` 均为 `unvalidated`。
 
 ### 关键价位
 
@@ -341,7 +355,7 @@ python3 main.py --all
 ```
 equity-market-monitor/
 ├── main.py                # 入口,命令行解析
-├── config.py              # 指标参数、建议阈值
+├── config.py              # 指标参数、方向分档阈值
 ├── watchlist.json         # 自选股配置(已 gitignore)
 ├── watchlist.example.json # 自选股模板
 ├── watchlist_loader.py    # 自选股加载器(JSON/TXT + 别名解析)
@@ -360,7 +374,7 @@ equity-market-monitor/
 ├── options_flow.py        # 期权资金流 (P/C 比率、异常活动)
 ├── market_context.py      # 大盘对标、相对强度
 ├── valuation_history.py   # 历史估值分位
-├── data_validator.py      # 数据质量校验(8 项)
+├── data_validator.py      # 日线行情与数据源校验
 ├── multi_fetcher.py       # 多数据源分发器
 ├── data_fetcher.py        # 原始数据拉取(含重试)
 ├── cache.py               # 本地文件缓存(TTL 由调用方决定)

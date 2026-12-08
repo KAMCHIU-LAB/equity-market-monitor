@@ -1,0 +1,449 @@
+{
+  "blocks": {
+    "date_extension": {
+      "first_signal_date": "2026-08-28",
+      "horizons": {
+        "1": {
+          "always_up_same_rows": 0.5138121546961326,
+          "called": 181,
+          "called_dates": 68,
+          "coverage": 0.44362745098039214,
+          "down_calls": 130,
+          "eligible": 408,
+          "eligible_dates": 68,
+          "hit": 0.425414364640884,
+          "hit_minus_always_up": -0.08839779005524862,
+          "paired_95_interval": [
+            -0.19540229885057472,
+            0.011112662942271872
+          ],
+          "up_calls": 51
+        },
+        "20": {
+          "always_up_same_rows": 0.6717557251908397,
+          "called": 131,
+          "called_dates": 49,
+          "coverage": 0.445578231292517,
+          "down_calls": 91,
+          "eligible": 294,
+          "eligible_dates": 49,
+          "hit": 0.4961832061068702,
+          "hit_minus_always_up": -0.17557251908396945,
+          "paired_95_interval": [
+            -0.287772509265315,
+            -0.052225939269171455
+          ],
+          "up_calls": 40
+        },
+        "5": {
+          "always_up_same_rows": 0.5266272189349113,
+          "called": 169,
+          "called_dates": 64,
+          "coverage": 0.4401041666666667,
+          "down_calls": 120,
+          "eligible": 384,
+          "eligible_dates": 64,
+          "hit": 0.4556213017751479,
+          "hit_minus_always_up": -0.07100591715976332,
+          "paired_95_interval": [
+            -0.2529448075526507,
+            0.1242603550295858
+          ],
+          "up_calls": 49
+        }
+      },
+      "last_signal_date": "2026-12-04",
+      "matched_exposure_intraday": {
+        "mean_exposure": 0.12499999999999997,
+        "same_exposure_universe_mean_day_return": -0.00017744231891968812,
+        "selected_mean_day_return": -0.00022073839511509808,
+        "sessions": 68
+      },
+      "quality_rejections": 0,
+      "rejection_checks": {},
+      "score_bands_20": {
+        "0-19": {
+          "mean_price_return": 0.02746144181772081,
+          "n": 1,
+          "up_share": 1.0
+        },
+        "20-39": {
+          "mean_price_return": 0.015038715187420336,
+          "n": 90,
+          "up_share": 0.6222222222222222
+        },
+        "40-59": {
+          "mean_price_return": 0.01567045612751256,
+          "n": 163,
+          "up_share": 0.6012269938650306
+        },
+        "60-79": {
+          "mean_price_return": 0.03727203707351929,
+          "n": 37,
+          "up_share": 0.7837837837837838
+        },
+        "80-100": {
+          "mean_price_return": 0.03493396855816951,
+          "n": 3,
+          "up_share": 0.6666666666666666
+        }
+      },
+      "sessions": 69,
+      "stock_dates": 414,
+      "symbols": [
+        "AAPL",
+        "CVX",
+        "JNJ",
+        "MSFT",
+        "PG",
+        "XOM"
+      ]
+    },
+    "historical_early": {
+      "first_signal_date": "2024-01-02",
+      "horizons": {
+        "1": {
+          "always_up_same_rows": 0.5268479300450881,
+          "called": 7319,
+          "called_dates": 501,
+          "coverage": 0.5043759906277996,
+          "down_calls": 5810,
+          "eligible": 14511,
+          "eligible_dates": 501,
+          "hit": 0.47930045088126794,
+          "hit_minus_always_up": -0.0475474791638202,
+          "paired_95_interval": [
+            -0.07685050823766752,
+            -0.0201049966333745
+          ],
+          "up_calls": 1509
+        },
+        "20": {
+          "always_up_same_rows": 0.5693316232007981,
+          "called": 7017,
+          "called_dates": 482,
+          "coverage": 0.5025424335744467,
+          "down_calls": 5555,
+          "eligible": 13963,
+          "eligible_dates": 482,
+          "hit": 0.463445917058572,
+          "hit_minus_always_up": -0.10588570614222602,
+          "paired_95_interval": [
+            -0.21478993051788878,
+            0.0003156766453352248
+          ],
+          "up_calls": 1462
+        },
+        "5": {
+          "always_up_same_rows": 0.5552653285675007,
+          "called": 7274,
+          "called_dates": 497,
+          "coverage": 0.5048233742799639,
+          "down_calls": 5775,
+          "eligible": 14409,
+          "eligible_dates": 497,
+          "hit": 0.4572449821281276,
+          "hit_minus_always_up": -0.09802034643937312,
+          "paired_95_interval": [
+            -0.1612391145155926,
+            -0.03498304638094026
+          ],
+          "up_calls": 1499
+        }
+      },
+      "last_signal_date": "2025-12-31",
+      "matched_exposure_intraday": {
+        "mean_exposure": 0.1042281610834161,
+        "same_exposure_universe_mean_day_return": 2.2546813396912796e-05,
+        "selected_mean_day_return": 5.957747411301313e-06,
+        "sessions": 501
+      },
+      "quality_rejections": 490,
+      "rejection_checks": {
+        "价格连续性": 490
+      },
+      "score_bands_20": {
+        "0-19": {
+          "mean_price_return": 0.018805202067029653,
+          "n": 553,
+          "up_share": 0.5714285714285714
+        },
+        "20-39": {
+          "mean_price_return": 0.01482724035586043,
+          "n": 5004,
+          "up_share": 0.5661470823341327
+        },
+        "40-59": {
+          "mean_price_return": 0.014244751892577585,
+          "n": 6950,
+          "up_share": 0.5699280575539568
+        },
+        "60-79": {
+          "mean_price_return": 0.010555959505780792,
+          "n": 1353,
+          "up_share": 0.5713229859571323
+        },
+        "80-100": {
+          "mean_price_return": 0.026581653944134177,
+          "n": 110,
+          "up_share": 0.6636363636363637
+        }
+      },
+      "sessions": 502,
+      "stock_dates": 15060,
+      "symbols": [
+        "AAPL",
+        "ADBE",
+        "AMT",
+        "AMZN",
+        "BAC",
+        "CAT",
+        "COST",
+        "CVX",
+        "DIS",
+        "GOOGL",
+        "HD",
+        "HON",
+        "JNJ",
+        "JPM",
+        "LIN",
+        "LLY",
+        "MA",
+        "MCD",
+        "META",
+        "MSFT",
+        "NEE",
+        "NFLX",
+        "NVDA",
+        "PG",
+        "PLD",
+        "TSLA",
+        "UNH",
+        "V",
+        "WMT",
+        "XOM"
+      ]
+    },
+    "historical_late": {
+      "first_signal_date": "2026-01-02",
+      "horizons": {
+        "1": {
+          "always_up_same_rows": 0.49938999593330624,
+          "called": 2459,
+          "called_dates": 163,
+          "coverage": 0.5041000410004101,
+          "down_calls": 1960,
+          "eligible": 4878,
+          "eligible_dates": 163,
+          "hit": 0.4977633184221228,
+          "hit_minus_always_up": -0.0016266775111834079,
+          "paired_95_interval": [
+            -0.04926594224963739,
+            0.05250687690278024
+          ],
+          "up_calls": 499
+        },
+        "20": {
+          "always_up_same_rows": 0.5351851851851852,
+          "called": 2160,
+          "called_dates": 144,
+          "coverage": 0.5002315886984715,
+          "down_calls": 1749,
+          "eligible": 4318,
+          "eligible_dates": 144,
+          "hit": 0.4513888888888889,
+          "hit_minus_always_up": -0.0837962962962963,
+          "paired_95_interval": [
+            -0.25367466045028425,
+            0.1010727058838369
+          ],
+          "up_calls": 411
+        },
+        "5": {
+          "always_up_same_rows": 0.53628023352794,
+          "called": 2398,
+          "called_dates": 159,
+          "coverage": 0.5029362416107382,
+          "down_calls": 1912,
+          "eligible": 4768,
+          "eligible_dates": 159,
+          "hit": 0.47039199332777315,
+          "hit_minus_always_up": -0.0658882402001668,
+          "paired_95_interval": [
+            -0.1643647477458839,
+            0.0370691502475919
+          ],
+          "up_calls": 486
+        }
+      },
+      "last_signal_date": "2026-08-27",
+      "matched_exposure_intraday": {
+        "mean_exposure": 0.10245398773006133,
+        "same_exposure_universe_mean_day_return": -2.1465116592729616e-06,
+        "selected_mean_day_return": -6.0809684755681506e-05,
+        "sessions": 163
+      },
+      "quality_rejections": 0,
+      "rejection_checks": {},
+      "score_bands_20": {
+        "0-19": {
+          "mean_price_return": -0.002201493491616327,
+          "n": 162,
+          "up_share": 0.48148148148148145
+        },
+        "20-39": {
+          "mean_price_return": 0.017852532146999302,
+          "n": 1589,
+          "up_share": 0.5582127123977344
+        },
+        "40-59": {
+          "mean_price_return": 0.008695225911382514,
+          "n": 2158,
+          "up_share": 0.504633920296571
+        },
+        "60-79": {
+          "mean_price_return": -0.006496798741910123,
+          "n": 369,
+          "up_share": 0.4796747967479675
+        },
+        "80-100": {
+          "mean_price_return": -0.027014256999260293,
+          "n": 42,
+          "up_share": 0.3333333333333333
+        }
+      },
+      "sessions": 164,
+      "stock_dates": 4920,
+      "symbols": [
+        "AAPL",
+        "ADBE",
+        "AMT",
+        "AMZN",
+        "BAC",
+        "CAT",
+        "COST",
+        "CVX",
+        "DIS",
+        "GOOGL",
+        "HD",
+        "HON",
+        "JNJ",
+        "JPM",
+        "LIN",
+        "LLY",
+        "MA",
+        "MCD",
+        "META",
+        "MSFT",
+        "NEE",
+        "NFLX",
+        "NVDA",
+        "PG",
+        "PLD",
+        "TSLA",
+        "UNH",
+        "V",
+        "WMT",
+        "XOM"
+      ]
+    }
+  },
+  "direction_forecast": {
+    "criteria": {
+      "at_least_250_calls": false,
+      "at_least_60_called_dates": false,
+      "both_directions": true,
+      "high_band_greater_up_share": true,
+      "positive_lower_paired_bound": false
+    },
+    "gate_passed": false,
+    "scope": "US, technical signals and support/resistance only"
+  },
+  "evaluator_sha256": "4a816eb291f4a569505eb78aaf45b5e5c363d6d23a06f33b3e9812d457c94edb",
+  "input_sha256": {
+    "AAPL.csv": "e64268d900965144923108a78784095d89556ea82d7e83e91a7e893daaa5948a",
+    "ADBE.csv": "92f6e9dc6969607974978663df8abd01d35cd67ae64c736131a86fe25148cce9",
+    "AMT.csv": "bec7ed7c9947bf27ef9dd8c675261168a8a58372a2e75d02851056b758763e03",
+    "AMZN.csv": "4656369a9cbc8947811669de6b0cb5f61a76b099de77ab95a9ec91725f09a40f",
+    "BAC.csv": "62433e5159ce632a9f8f05592f8fb44eac1101ea06224ec9b0ddbaa4f95f691f",
+    "CAT.csv": "daa677069f239b397148476dc3f4a94fe17f016be202f79fcca5bbf5bc6490d1",
+    "COST.csv": "4b696e9dbeb553c0ef1aed8f00b1e3429ac950c4106c7883dd6e7658f1054b7b",
+    "CVX.csv": "3d1eae3c026ce03c269d51b0515c77b8c03933d093b620010f26d3387cc4c490",
+    "DIS.csv": "421d018e9bcb996763b30de8066c439a11b095487516879736339bb6617b02c9",
+    "GOOGL.csv": "3dbada7a94ac38ca4c10c1a74e2a661fc85f21a60bdfc03c02facd9db765b0bc",
+    "HD.csv": "0e0296f9c8955759ad33b53f8c256cc7f064beb3a2f31c6fa7b24dfa2daf6371",
+    "HON.csv": "be72d64c4c28fc4bbdc7ec82809729cc2f367230edfa9b4a1de506e30b85f625",
+    "JNJ.csv": "a42e691ae5a947475452c889d0c6eccd3f6e1fe04eceaa3ec24e9ce94ef8d2a6",
+    "JPM.csv": "263ace95189822d5835d57f966d0a2c6759a14d9ab15fbc98d2cd4fba6a9a989",
+    "LIN.csv": "6d10424822a6022bd0e2c197201fb514d918b343ce0da6beeb9425b9466436d4",
+    "LLY.csv": "f4efafe9aa992d4464186507f52d0f3f69933d2893e9abc1a0e9be565685dcf1",
+    "MA.csv": "c098a9b6e68340312c5d34ef7016924181f4a660d08d86faae9939e2d4a2a604",
+    "MCD.csv": "b2f33606d2629ef9b9e33a3e2a63c9fd707f306cc72e87f91ee609d79d70d20c",
+    "META.csv": "20981ad6f85850fae7ccf57ae1f140a12b8383d14aa0fd5464f5245609018c15",
+    "MSFT.csv": "3f703814b04852ad57acda4ee310471fdc025f49cf17fb801dc644cae416fd7d",
+    "NEE.csv": "49f2501ce12080e9a92fd65031a6cd075eed88de25258194b2761a007fa00515",
+    "NFLX.csv": "40cd6aa30ee66fe083a411d67e28aa22dcbdbb23dce3eeaf055d1b50f6c873f8",
+    "NVDA.csv": "670b08031db44df15121ef24427c8c8a1fc35b2f12a3e8584af38d07d07ad005",
+    "PG.csv": "fd96f1243ed738228d496aaa0c95d04a8ca856d682c3618b81abd5df655158b3",
+    "PLD.csv": "65a315bf74377308b420fbb1d3b4a23e40b5418758dbcfcf1336c8456aa08720",
+    "SPY.csv": "bbf24206d666b9a4f5ec82eb0e9201c461b507765bab39817891fb489f209d28",
+    "TSLA.csv": "011d92c9a6cbb54cde883c7b35a0a36ce6e9eb7a260cc1e6e134aa7e1b246b24",
+    "UNH.csv": "bf8ddd1db05c91e224fd50ffbec5c82ab8511bfc728e41752a8e7e8c5f426139",
+    "V.csv": "f1fc8212f1546bd91705e375672a9a69a8e1f2cc967c144d0a220bd8df19efaf",
+    "WMT.csv": "9ae6dbc4a70926650bcba2640f146e37670fbba7200d62d9ea57b7c0206bc9df",
+    "XOM.csv": "f56d5e4b76fb341850ae0e71e06c04fc15771ccc34d314876e3d2bbe802a7c16",
+    "px_AAPL.json.gz": "73396e223f732a16c7ec565da2e2baa05551e9ffef7dd92e2c2d830dde43386c",
+    "px_CVX.json.gz": "8b979fe4884ba37c9941a464bd156a880ada4eb1b530cda1cf94bf2fccdb04ee",
+    "px_JNJ.json.gz": "5e9cc8f9f893c047d1865f3f567eb7d2ce149f27748abf0ba10b2dc48cc2c767",
+    "px_MSFT.json.gz": "46294d76ec4a11d4220d8a32cd68e68bcf59c64b3b5a25f6b5b94127b665729a",
+    "px_PG.json.gz": "124e6db62236c9198885b087b828e30e2b665c1dac9e05887ffd2987a193bbeb",
+    "px_SPY.json.gz": "f0550b5460da9956ce9316d3447cdaf9d63fff481f3d7519f7cf3f3c31f67cac",
+    "px_XOM.json.gz": "17323ffbd7d142f876073f2a87ccab708a0c136ecd3332a139d1acb2a5427541",
+    "universe.json": "3d68cc1b455d97cf1111a70ee3bc197c6c98295e722c075e76f6191f8742db34"
+  },
+  "libraries": {
+    "numpy": "2.5.1",
+    "pandas": "3.0.5",
+    "python": "3.12.13",
+    "scipy": "1.18.0"
+  },
+  "overlapping_source_closes": {
+    "AAPL": {
+      "max_relative_close_gap": 5.658826518484261e-08,
+      "sessions": 125
+    },
+    "CVX": {
+      "max_relative_close_gap": 3.941566284471065e-08,
+      "sessions": 125
+    },
+    "JNJ": {
+      "max_relative_close_gap": 5.6154406014030656e-08,
+      "sessions": 125
+    },
+    "MSFT": {
+      "max_relative_close_gap": 3.811124482666628e-08,
+      "sessions": 125
+    },
+    "PG": {
+      "max_relative_close_gap": 5.2011208451219204e-08,
+      "sessions": 125
+    },
+    "XOM": {
+      "max_relative_close_gap": 5.066209018966816e-08,
+      "sessions": 125
+    }
+  },
+  "protocol_sha256": "b93fe843ade00ac3cc64833cade909f8ec52ca638a0e1ad23ccdb757798b57c7",
+  "runtime_code_sha256": {
+    "analyzer.py": "b57ad7225bb94bcc1deaaef24ec057f80e189e77e147d36803e6149afc8e67be",
+    "config.py": "ec61e9108accc5780bc9d219edd5c426b9362b60d703da2169f37d4633eb14e4",
+    "data_validator.py": "c2135c1ac377e155d4f23b653032d6d673fb38b771a91926296d3ce417d7c3ba",
+    "equity_asia_sessions.py": "48d43e1dc6da1c809219c08d5da372846a95fb1add474c692aa9a6b24ac36595",
+    "index_market_sessions.py": "075f34e8a06fc9bd49ccd62cf1f0c4c886c15af18ff4d78e624bd2ae0b7badbe",
+    "indicators.py": "a9d78afab1c9cd530ebb124a57d0fbe189cea64a62d31c71fac3b2a5b838852c",
+    "levels.py": "75484c3e5dcbd917f1b9cfdb4418382362bbf8163e337c503aa685d6d825840c",
+    "patterns.py": "004f585522341322cd136543c448a70503013bcaa52763b57aae17a7c311d807",
+    "signals.py": "430e2e3bb1adc3688f9b228b6af07b5cf68a81c13f8a0952421b60a71e8cb921"
+  },
+  "score_version": "direction-v2"
+}

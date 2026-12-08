@@ -1,0 +1,262 @@
+{
+  "archive_sha256": {
+    "px_AAPL.json.gz": "73396e223f732a16c7ec565da2e2baa05551e9ffef7dd92e2c2d830dde43386c",
+    "px_CVX.json.gz": "8b979fe4884ba37c9941a464bd156a880ada4eb1b530cda1cf94bf2fccdb04ee",
+    "px_GE.json.gz": "3a7c92927976a33c8e02b84a46d9fecac2c6b812456e7b2a667bd397b1dcc4de",
+    "px_IBM.json.gz": "2b8e5fb6fe5c027db001c0fde36d0f9f09882ef678c90f37e6ee5942f80f3ecc",
+    "px_JNJ.json.gz": "5e9cc8f9f893c047d1865f3f567eb7d2ce149f27748abf0ba10b2dc48cc2c767",
+    "px_KO.json.gz": "7e16ee9e7ec2015e96e4a897ac94ef58f981996bcaccb330b14e8ec406b575a8",
+    "px_MSFT.json.gz": "46294d76ec4a11d4220d8a32cd68e68bcf59c64b3b5a25f6b5b94127b665729a",
+    "px_PG.json.gz": "124e6db62236c9198885b087b828e30e2b665c1dac9e05887ffd2987a193bbeb",
+    "px_SPY.json.gz": "f0550b5460da9956ce9316d3447cdaf9d63fff481f3d7519f7cf3f3c31f67cac",
+    "px_T.json.gz": "413ca3ffeca69735b1b925103363fe340c6be5a44331bbf373d2b65c8591b354",
+    "px_XOM.json.gz": "17323ffbd7d142f876073f2a87ccab708a0c136ecd3332a139d1acb2a5427541"
+  },
+  "blocks": {
+    "early": {
+      "baseline_mae_pp": 8.013074265813136,
+      "by_symbol": {
+        "AAPL": {
+          "baseline_mae_pp": 9.132947685297406,
+          "candidate_mae_pp": 8.74004635681141,
+          "difference_pp": -0.3929013284859959,
+          "excluded": {
+            "horizon_crosses_block": 20
+          },
+          "observations": 2748
+        },
+        "CVX": {
+          "baseline_mae_pp": 9.034971641286363,
+          "candidate_mae_pp": 7.27884047333732,
+          "difference_pp": -1.756131167949043,
+          "excluded": {
+            "horizon_crosses_block": 20,
+            "signal_quality_rejected": 359
+          },
+          "observations": 2389
+        },
+        "GE": {
+          "baseline_mae_pp": 9.59881926010738,
+          "candidate_mae_pp": 9.410968598047525,
+          "difference_pp": -0.187850662059855,
+          "excluded": {
+            "horizon_crosses_block": 20
+          },
+          "observations": 2748
+        },
+        "IBM": {
+          "baseline_mae_pp": 8.429406375726462,
+          "candidate_mae_pp": 9.25487026162814,
+          "difference_pp": 0.8254638859016783,
+          "excluded": {
+            "horizon_crosses_block": 20,
+            "signal_quality_rejected": 624
+          },
+          "observations": 2124
+        },
+        "JNJ": {
+          "baseline_mae_pp": 5.780618612564468,
+          "candidate_mae_pp": 5.696916073683491,
+          "difference_pp": -0.0837025388809769,
+          "excluded": {
+            "horizon_crosses_block": 20,
+            "signal_quality_rejected": 221
+          },
+          "observations": 2527
+        },
+        "KO": {
+          "baseline_mae_pp": 6.623419952228825,
+          "candidate_mae_pp": 6.5448894894164376,
+          "difference_pp": -0.07853046281238729,
+          "excluded": {
+            "horizon_crosses_block": 20,
+            "signal_quality_rejected": 796
+          },
+          "observations": 1952
+        },
+        "MSFT": {
+          "baseline_mae_pp": 9.078981949496747,
+          "candidate_mae_pp": 8.814661517588076,
+          "difference_pp": -0.2643204319086703,
+          "excluded": {
+            "horizon_crosses_block": 20
+          },
+          "observations": 2748
+        },
+        "PG": {
+          "baseline_mae_pp": 6.228041570480122,
+          "candidate_mae_pp": 5.701862484833932,
+          "difference_pp": -0.5261790856461896,
+          "excluded": {
+            "horizon_crosses_block": 20,
+            "signal_quality_rejected": 250
+          },
+          "observations": 2498
+        },
+        "T": {
+          "baseline_mae_pp": 6.880261680620488,
+          "candidate_mae_pp": 7.589964030721612,
+          "difference_pp": 0.7097023501011241,
+          "excluded": {
+            "horizon_crosses_block": 20,
+            "signal_quality_rejected": 742
+          },
+          "observations": 2006
+        },
+        "XOM": {
+          "baseline_mae_pp": 8.71513584902587,
+          "candidate_mae_pp": 7.200162115304439,
+          "difference_pp": -1.5149737337214315,
+          "excluded": {
+            "horizon_crosses_block": 20,
+            "signal_quality_rejected": 760
+          },
+          "observations": 1988
+        }
+      },
+      "candidate_mae_pp": 7.674584756081105,
+      "difference_pp": -0.33848950973203173,
+      "end": "2023-12-29",
+      "excluded": {
+        "horizon_crosses_block": 200,
+        "signal_quality_rejected": 3752
+      },
+      "first_paired_origin": "2013-01-02",
+      "last_paired_origin": "2023-11-30",
+      "paired_95_interval_pp": [
+        -1.1023237220403335,
+        0.4679227630605737
+      ],
+      "paired_dates": 2748,
+      "paired_stock_origins": 23728,
+      "start": "2013-01-02"
+    },
+    "recent": {
+      "baseline_mae_pp": 6.375517327489731,
+      "by_symbol": {
+        "AAPL": {
+          "baseline_mae_pp": 8.351759447140706,
+          "candidate_mae_pp": 8.799280086820556,
+          "difference_pp": 0.44752063967984945,
+          "excluded": {
+            "horizon_crosses_block": 20
+          },
+          "observations": 715
+        },
+        "CVX": {
+          "baseline_mae_pp": 5.232874057547585,
+          "candidate_mae_pp": 5.649271055506911,
+          "difference_pp": 0.4163969979593256,
+          "excluded": {
+            "horizon_crosses_block": 20
+          },
+          "observations": 715
+        },
+        "GE": {
+          "baseline_mae_pp": 7.827730221334086,
+          "candidate_mae_pp": 9.002208667767203,
+          "difference_pp": 1.1744784464331168,
+          "excluded": {
+            "horizon_crosses_block": 20
+          },
+          "observations": 715
+        },
+        "IBM": {
+          "baseline_mae_pp": 11.40003480172405,
+          "candidate_mae_pp": 14.553055710857967,
+          "difference_pp": 3.1530209091339163,
+          "excluded": {
+            "horizon_crosses_block": 20,
+            "signal_quality_rejected": 82
+          },
+          "observations": 633
+        },
+        "JNJ": {
+          "baseline_mae_pp": 4.7615292189756175,
+          "candidate_mae_pp": 5.790218209131436,
+          "difference_pp": 1.0286889901558185,
+          "excluded": {
+            "horizon_crosses_block": 20
+          },
+          "observations": 715
+        },
+        "KO": {
+          "baseline_mae_pp": 3.535218363360073,
+          "candidate_mae_pp": 4.150607868028477,
+          "difference_pp": 0.6153895046684035,
+          "excluded": {
+            "horizon_crosses_block": 20
+          },
+          "observations": 715
+        },
+        "MSFT": {
+          "baseline_mae_pp": 7.7672637592779035,
+          "candidate_mae_pp": 9.328500562420663,
+          "difference_pp": 1.5612368031427595,
+          "excluded": {
+            "horizon_crosses_block": 20
+          },
+          "observations": 715
+        },
+        "PG": {
+          "baseline_mae_pp": 4.098276538727552,
+          "candidate_mae_pp": 4.737992552757288,
+          "difference_pp": 0.6397160140297364,
+          "excluded": {
+            "horizon_crosses_block": 20
+          },
+          "observations": 715
+        },
+        "T": {
+          "baseline_mae_pp": 6.569417535889814,
+          "candidate_mae_pp": 6.821526957054918,
+          "difference_pp": 0.2521094211651045,
+          "excluded": {
+            "horizon_crosses_block": 20
+          },
+          "observations": 715
+        },
+        "XOM": {
+          "baseline_mae_pp": 4.787307698594346,
+          "candidate_mae_pp": 4.8999455896734965,
+          "difference_pp": 0.11263789107915034,
+          "excluded": {
+            "horizon_crosses_block": 20
+          },
+          "observations": 715
+        }
+      },
+      "candidate_mae_pp": 7.289963727026481,
+      "difference_pp": 0.9144463995367502,
+      "end": "2026-12-04",
+      "excluded": {
+        "horizon_crosses_block": 200,
+        "signal_quality_rejected": 82
+      },
+      "first_paired_origin": "2024-01-02",
+      "last_paired_origin": "2026-11-05",
+      "paired_95_interval_pp": [
+        -0.040769163896588356,
+        1.9085103114484223
+      ],
+      "paired_dates": 715,
+      "paired_stock_origins": 7068,
+      "start": "2024-01-02"
+    }
+  },
+  "code_sha256": {
+    "data_validator.py": "c2135c1ac377e155d4f23b653032d6d673fb38b771a91926296d3ce417d7c3ba",
+    "equity_asia_sessions.py": "48d43e1dc6da1c809219c08d5da372846a95fb1add474c692aa9a6b24ac36595",
+    "evaluation/replay_score.py": "4a816eb291f4a569505eb78aaf45b5e5c363d6d23a06f33b3e9812d457c94edb",
+    "evaluation/volatility_check.py": "213bb5b0cc0fb1494b100c36c774a8aeddb53f9f2a72a7968b3c9037205be86d",
+    "index_market_sessions.py": "075f34e8a06fc9bd49ccd62cf1f0c4c886c15af18ff4d78e624bd2ae0b7badbe",
+    "stock_risk.py": "23388f16eaeb659521003d27af6e91f825f58578dd605cad49794577d4c1a042"
+  },
+  "historical_trial_criterion_passed": false,
+  "protocol_sha256": "dda839fff89654a74f823e3e269b06cea428caa0f411c4c18d898c3f5341edec",
+  "scope": "Two retrospective periods on ten fixed US equities; twenty-session adjusted-return volatility.",
+  "versions": {
+    "numpy": "2.5.1",
+    "pandas": "3.0.5"
+  }
+}

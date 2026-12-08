@@ -1,0 +1,736 @@
+{
+  "archive_bar_dates": {
+    "BIL": {
+      "count": 4509,
+      "first": "2009-01-02",
+      "last": "2026-12-04"
+    },
+    "QQQ": {
+      "count": 4509,
+      "first": "2009-01-02",
+      "last": "2026-12-04"
+    },
+    "SPY": {
+      "count": 4509,
+      "first": "2009-01-02",
+      "last": "2026-12-04"
+    }
+  },
+  "archive_directory": "投资用途回测输入-20261208",
+  "archive_sha256": {
+    "px_BIL.json.gz": "15965a24a8cbfc096011442fe9ed029e48aa62b2c4fac59380ccbaa014675629",
+    "px_QQQ.json.gz": "3d65731e0da587ad8cdd425b89fdd327e7f394ca9d0b0c186bb91e49949e8cd6",
+    "px_SPY.json.gz": "f0550b5460da9956ce9316d3447cdaf9d63fff481f3d7519f7cf3f3c31f67cac"
+  },
+  "code_sha256": {
+    "data_validator.py": "c2135c1ac377e155d4f23b653032d6d673fb38b771a91926296d3ce417d7c3ba",
+    "equity_asia_sessions.py": "48d43e1dc6da1c809219c08d5da372846a95fb1add474c692aa9a6b24ac36595",
+    "evaluation/market_timing_check.py": "c1eb2aea483cfed0bcc89b028c5cc0b5e66b0ce383f98118db6ef46b9cd34694",
+    "index_market_sessions.py": "075f34e8a06fc9bd49ccd62cf1f0c4c886c15af18ff4d78e624bd2ae0b7badbe",
+    "market_status.py": "93f9428f9045b0f6a2d4f971c871143c7f9f77ce8fa00bbfffa221e897429c06"
+  },
+  "cost_scenarios": {
+    "10_bp": {
+      "folds": {
+        "2018–2021": {
+          "boundary_excluded_signal_dates": [
+            "2021-12-30",
+            "2021-12-31"
+          ],
+          "executable_signal_coverage_pct": 100.0,
+          "executable_signal_days": {
+            "count": 1006,
+            "first": "2018-01-02",
+            "last": "2021-12-29"
+          },
+          "execution_entry_opens": {
+            "count": 1006,
+            "first": "2018-01-03",
+            "last": "2021-12-30"
+          },
+          "execution_exit_opens": {
+            "count": 1006,
+            "first": "2018-01-04",
+            "last": "2021-12-31"
+          },
+          "failures_by_date": {},
+          "observation_days": {
+            "count": 1008,
+            "first": "2018-01-02",
+            "last": "2021-12-31"
+          },
+          "requested_date_range": [
+            "2018-01-01",
+            "2021-12-31"
+          ],
+          "rule_minus_comparator": {
+            "constant": {
+              "mean_spy_exposure_pp": -3.189133665047038,
+              "net_ce_annual_pp": -2.3207590288757576,
+              "paired_95_interval_pp": [
+                -7.98092960218418,
+                4.558288759114983
+              ]
+            },
+            "sma200": {
+              "mean_spy_exposure_pp": -1.9514998965697572,
+              "net_ce_annual_pp": -1.325718977557056,
+              "paired_95_interval_pp": [
+                -4.5965452487569864,
+                2.6894348904819183
+              ]
+            }
+          },
+          "rule_opportunity_cost_vs_spy": {
+            "spy_minus_rule_cagr_pp": 6.990606974259993,
+            "spy_minus_rule_ending_wealth_usd_per_initial_100": 41.17488765972812
+          },
+          "signal_coverage_pct": 100.0,
+          "strategies": {
+            "bil": {
+              "annual_two_leg_turnover_pct": 25.024677112152286,
+              "cagr_pct": 0.979112720516917,
+              "cumulative_net_return_pct": 3.9663069961602737,
+              "max_drawdown_pct": -0.17579040560694592,
+              "mean_daily_two_leg_turnover_pct": 0.09930427425457256,
+              "mean_spy_exposure_pct": 0.0,
+              "net_ce_annual_pct": 0.9740627002726168,
+              "volatility_annual_pct": 0.1750581995321514
+            },
+            "constant": {
+              "annual_two_leg_turnover_pct": 93.71780253331173,
+              "cagr_pct": 13.82783642823917,
+              "cumulative_net_return_pct": 67.70557807007754,
+              "max_drawdown_pct": -25.784269592971476,
+              "mean_daily_two_leg_turnover_pct": 0.37189604179885605,
+              "mean_spy_exposure_pct": 78.10961080222395,
+              "net_ce_annual_pct": 10.750462561466383,
+              "volatility_annual_pct": 14.868824440026685
+            },
+            "rule": {
+              "annual_two_leg_turnover_pct": 1016.4903970495706,
+              "cagr_pct": 10.35133263942356,
+              "cumulative_net_return_pct": 48.17359716237035,
+              "max_drawdown_pct": -16.887174331901967,
+              "mean_daily_two_leg_turnover_pct": 4.03369205178401,
+              "mean_spy_exposure_pct": 74.92047713717692,
+              "net_ce_annual_pct": 8.429703532590626,
+              "volatility_annual_pct": 11.931411707063186
+            },
+            "sma200": {
+              "annual_two_leg_turnover_pct": 391.5416012251778,
+              "cagr_pct": 12.193273579592745,
+              "cumulative_net_return_pct": 58.29628337075023,
+              "max_drawdown_pct": -22.575411301046177,
+              "mean_daily_two_leg_turnover_pct": 1.5537365127983247,
+              "mean_spy_exposure_pct": 76.87197703374667,
+              "net_ce_annual_pct": 9.755422510147682,
+              "volatility_annual_pct": 13.248707293780027
+            },
+            "spy": {
+              "annual_two_leg_turnover_pct": 25.024677112152286,
+              "cagr_pct": 17.341939613683554,
+              "cumulative_net_return_pct": 89.34848482209847,
+              "max_drawdown_pct": -32.04897475272266,
+              "mean_daily_two_leg_turnover_pct": 0.09930427425457256,
+              "mean_spy_exposure_pct": 100.0,
+              "net_ce_annual_pct": 12.386149190246828,
+              "volatility_annual_pct": 19.03979230333342
+            }
+          },
+          "successful_signals": 1008,
+          "valid_production_position_counts_pct_weights": {
+            "30": 91,
+            "45": 44,
+            "60": 111,
+            "75": 60,
+            "85": 702
+          }
+        },
+        "2022–2026-12-04": {
+          "boundary_excluded_signal_dates": [
+            "2026-12-03",
+            "2026-12-04"
+          ],
+          "executable_signal_coverage_pct": 100.0,
+          "executable_signal_days": {
+            "count": 1234,
+            "first": "2022-01-03",
+            "last": "2026-12-02"
+          },
+          "execution_entry_opens": {
+            "count": 1234,
+            "first": "2022-01-04",
+            "last": "2026-12-03"
+          },
+          "execution_exit_opens": {
+            "count": 1234,
+            "first": "2022-01-05",
+            "last": "2026-12-04"
+          },
+          "failures_by_date": {},
+          "observation_days": {
+            "count": 1236,
+            "first": "2022-01-03",
+            "last": "2026-12-04"
+          },
+          "requested_date_range": [
+            "2022-01-01",
+            "2026-12-04"
+          ],
+          "rule_minus_comparator": {
+            "constant": {
+              "mean_spy_exposure_pp": -8.636353103682666,
+              "net_ce_annual_pp": -1.2167609319522237,
+              "paired_95_interval_pp": [
+                -5.404954459350995,
+                3.088405984774907
+              ]
+            },
+            "sma200": {
+              "mean_spy_exposure_pp": -4.378864396764683,
+              "net_ce_annual_pp": -0.7499635627288459,
+              "paired_95_interval_pp": [
+                -2.8146707069292467,
+                1.3521204985367514
+              ]
+            }
+          },
+          "rule_opportunity_cost_vs_spy": {
+            "spy_minus_rule_cagr_pp": 3.562408409021179,
+            "spy_minus_rule_ending_wealth_usd_per_initial_100": 24.17317763263418
+          },
+          "signal_coverage_pct": 100.0,
+          "strategies": {
+            "bil": {
+              "annual_two_leg_turnover_pct": 20.400992848318637,
+              "cagr_pct": 3.8051446068549932,
+              "cumulative_net_return_pct": 20.066268244032038,
+              "max_drawdown_pct": -0.305442112893739,
+              "mean_daily_two_leg_turnover_pct": 0.08095632082666127,
+              "mean_spy_exposure_pct": 0.0,
+              "net_ce_annual_pct": 3.734057127995856,
+              "volatility_annual_pct": 0.27460506904395704
+            },
+            "constant": {
+              "annual_two_leg_turnover_pct": 87.19331339423807,
+              "cagr_pct": 9.213223825839778,
+              "cumulative_net_return_pct": 53.96680723106228,
+              "max_drawdown_pct": -20.933376324650755,
+              "mean_daily_two_leg_turnover_pct": 0.34600521188189715,
+              "mean_spy_exposure_pct": 78.10961080222398,
+              "net_ce_annual_pct": 6.932210173459979,
+              "volatility_annual_pct": 13.717705238795146
+            },
+            "rule": {
+              "annual_two_leg_turnover_pct": 1208.3774198721324,
+              "cagr_pct": 6.936520241823763,
+              "cumulative_net_return_pct": 38.87535142584895,
+              "max_drawdown_pct": -15.703176226681691,
+              "mean_daily_two_leg_turnover_pct": 4.7951484915560805,
+              "mean_spy_exposure_pct": 69.47325769854132,
+              "net_ce_annual_pct": 5.715449241507756,
+              "volatility_annual_pct": 9.962023255276042
+            },
+            "sma200": {
+              "annual_two_leg_turnover_pct": 481.27775853522417,
+              "cagr_pct": 8.095120919842946,
+              "cumulative_net_return_pct": 46.40048933254557,
+              "max_drawdown_pct": -16.988161055431096,
+              "mean_daily_two_leg_turnover_pct": 1.9098323751397785,
+              "mean_spy_exposure_pct": 73.852122095306,
+              "net_ce_annual_pct": 6.4654128042366015,
+              "volatility_annual_pct": 11.490438049764782
+            },
+            "spy": {
+              "annual_two_leg_turnover_pct": 20.400992848318637,
+              "cagr_pct": 10.498928650844942,
+              "cumulative_net_return_pct": 63.048529058483126,
+              "max_drawdown_pct": -26.359449295510196,
+              "mean_daily_two_leg_turnover_pct": 0.08095632082666127,
+              "mean_spy_exposure_pct": 100.0,
+              "net_ce_annual_pct": 6.8985494064524016,
+              "volatility_annual_pct": 17.566784747114593
+            }
+          },
+          "successful_signals": 1236,
+          "valid_production_position_counts_pct_weights": {
+            "30": 213,
+            "45": 51,
+            "60": 196,
+            "75": 60,
+            "85": 716
+          }
+        }
+      },
+      "pooled": {
+        "execution_intervals": 2240,
+        "rule_minus_comparator": {
+          "constant": {
+            "mean_spy_exposure_pp": -6.189967945081122,
+            "net_ce_annual_pp": -1.7130249935420991,
+            "paired_95_interval_pp": [
+              -5.233139385355892,
+              2.0418185193669083
+            ]
+          },
+          "sma200": {
+            "mean_spy_exposure_pp": -3.2887176614092795,
+            "net_ce_annual_pp": -1.008697932294397,
+            "paired_95_interval_pp": [
+              -2.9658340723997845,
+              1.187967957263826
+            ]
+          }
+        },
+        "rule_opportunity_cost_vs_spy": {
+          "spy_minus_rule_cagr_pp": 5.064499703271785,
+          "spy_minus_rule_ending_wealth_usd_per_initial_100": 102.9533155173931
+        },
+        "strategies": {
+          "bil": {
+            "annual_two_leg_turnover_pct": 22.477522477522502,
+            "cagr_pct": 2.526299691603029,
+            "cumulative_net_return_pct": 24.82846504142362,
+            "max_drawdown_pct": -0.305442112893739,
+            "mean_daily_two_leg_turnover_pct": 0.08919651776794643,
+            "mean_spy_exposure_pct": 0.0,
+            "net_ce_annual_pct": 2.4944119692559443,
+            "volatility_annual_pct": 0.25053520165296866
+          },
+          "constant": {
+            "annual_two_leg_turnover_pct": 90.12350807008993,
+            "cagr_pct": 11.262072110543864,
+            "cumulative_net_return_pct": 158.21092410289447,
+            "max_drawdown_pct": -25.784269592971476,
+            "mean_daily_two_leg_turnover_pct": 0.35763296853210286,
+            "mean_spy_exposure_pct": 78.10961080222397,
+            "net_ce_annual_pct": 8.648122783775728,
+            "volatility_annual_pct": 14.243598679679069
+          },
+          "rule": {
+            "annual_two_leg_turnover_pct": 1122.1995873009282,
+            "cagr_pct": 8.456865668195679,
+            "cumulative_net_return_pct": 105.77660377956306,
+            "max_drawdown_pct": -16.887174331901967,
+            "mean_daily_two_leg_turnover_pct": 4.453172965479874,
+            "mean_spy_exposure_pct": 71.91964285714285,
+            "net_ce_annual_pct": 6.935097790233629,
+            "volatility_annual_pct": 10.888621497993743
+          },
+          "sma200": {
+            "annual_two_leg_turnover_pct": 440.97660931473024,
+            "cagr_pct": 9.916778213612986,
+            "cumulative_net_return_pct": 131.74653345001158,
+            "max_drawdown_pct": -22.575411301046177,
+            "mean_daily_two_leg_turnover_pct": 1.749907179820358,
+            "mean_spy_exposure_pct": 75.20836051855213,
+            "net_ce_annual_pct": 7.943795722528026,
+            "volatility_annual_pct": 12.30898291182856
+          },
+          "spy": {
+            "annual_two_leg_turnover_pct": 22.477522477522502,
+            "cagr_pct": 13.521365371467464,
+            "cumulative_net_return_pct": 208.72991929695615,
+            "max_drawdown_pct": -32.04897475272266,
+            "mean_daily_two_leg_turnover_pct": 0.08919651776794643,
+            "mean_spy_exposure_pct": 100.0,
+            "net_ce_annual_pct": 9.364751956509366,
+            "volatility_annual_pct": 18.239967744554342
+          }
+        }
+      }
+    },
+    "5_bp": {
+      "folds": {
+        "2018–2021": {
+          "boundary_excluded_signal_dates": [
+            "2021-12-30",
+            "2021-12-31"
+          ],
+          "executable_signal_coverage_pct": 100.0,
+          "executable_signal_days": {
+            "count": 1006,
+            "first": "2018-01-02",
+            "last": "2021-12-29"
+          },
+          "execution_entry_opens": {
+            "count": 1006,
+            "first": "2018-01-03",
+            "last": "2021-12-30"
+          },
+          "execution_exit_opens": {
+            "count": 1006,
+            "first": "2018-01-04",
+            "last": "2021-12-31"
+          },
+          "failures_by_date": {},
+          "observation_days": {
+            "count": 1008,
+            "first": "2018-01-02",
+            "last": "2021-12-31"
+          },
+          "requested_date_range": [
+            "2018-01-01",
+            "2021-12-31"
+          ],
+          "rule_minus_comparator": {
+            "constant": {
+              "mean_spy_exposure_pp": -3.189133665047038,
+              "net_ce_annual_pp": -1.8579741676702248,
+              "paired_95_interval_pp": [
+                -7.49941040168815,
+                5.084058153702363
+              ]
+            },
+            "sma200": {
+              "mean_spy_exposure_pp": -1.9514998965697572,
+              "net_ce_annual_pp": -1.0125911495476618,
+              "paired_95_interval_pp": [
+                -4.218677211590518,
+                3.0051368023009988
+              ]
+            }
+          },
+          "rule_opportunity_cost_vs_spy": {
+            "spy_minus_rule_cagr_pp": 6.442900262037266,
+            "spy_minus_rule_ending_wealth_usd_per_initial_100": 38.23184324573014
+          },
+          "signal_coverage_pct": 100.0,
+          "strategies": {
+            "bil": {
+              "annual_two_leg_turnover_pct": 25.03718319766558,
+              "cagr_pct": 0.9917515164645785,
+              "cumulative_net_return_pct": 4.018264171070451,
+              "max_drawdown_pct": -0.17579040560724568,
+              "mean_daily_two_leg_turnover_pct": 0.09935390157803801,
+              "mean_spy_exposure_pct": 0.0,
+              "net_ce_annual_pct": 0.9865956647157371,
+              "volatility_annual_pct": 0.17013044791380927
+            },
+            "constant": {
+              "annual_two_leg_turnover_pct": 93.72893661936449,
+              "cagr_pct": 13.881191927008874,
+              "cumulative_net_return_pct": 68.0196146123635,
+              "max_drawdown_pct": -25.775398072540046,
+              "mean_daily_two_leg_turnover_pct": 0.3719402246800178,
+              "mean_spy_exposure_pct": 78.10961080222395,
+              "net_ce_annual_pct": 10.797154991925858,
+              "volatility_annual_pct": 14.869463876443366
+            },
+            "rule": {
+              "annual_two_leg_turnover_pct": 1016.598172896228,
+              "cagr_pct": 10.91372615955073,
+              "cumulative_net_return_pct": 51.2112685053145,
+              "max_drawdown_pct": -16.761171206095003,
+              "mean_daily_two_leg_turnover_pct": 4.03411973371519,
+              "mean_spy_exposure_pct": 74.92047713717692,
+              "net_ce_annual_pct": 8.939180824255633,
+              "volatility_annual_pct": 11.927437584206395
+            },
+            "sma200": {
+              "annual_two_leg_turnover_pct": 391.59738376651234,
+              "cagr_pct": 12.413184395318178,
+              "cumulative_net_return_pct": 59.53856835235391,
+              "max_drawdown_pct": -22.45138363609148,
+              "mean_daily_two_leg_turnover_pct": 1.5539578720893348,
+              "mean_spy_exposure_pct": 76.87197703374667,
+              "net_ce_annual_pct": 9.951771973803295,
+              "volatility_annual_pct": 13.246974886041688
+            },
+            "spy": {
+              "annual_two_leg_turnover_pct": 25.03718319766558,
+              "cagr_pct": 17.356626421587997,
+              "cumulative_net_return_pct": 89.44311175104464,
+              "max_drawdown_pct": -32.04897475272268,
+              "mean_daily_two_leg_turnover_pct": 0.09935390157803801,
+              "mean_spy_exposure_pct": 100.0,
+              "net_ce_annual_pct": 12.398499449374135,
+              "volatility_annual_pct": 19.040247459311928
+            }
+          },
+          "successful_signals": 1008,
+          "valid_production_position_counts_pct_weights": {
+            "30": 91,
+            "45": 44,
+            "60": 111,
+            "75": 60,
+            "85": 702
+          }
+        },
+        "2022–2026-12-04": {
+          "boundary_excluded_signal_dates": [
+            "2026-12-03",
+            "2026-12-04"
+          ],
+          "executable_signal_coverage_pct": 100.0,
+          "executable_signal_days": {
+            "count": 1234,
+            "first": "2022-01-03",
+            "last": "2026-12-02"
+          },
+          "execution_entry_opens": {
+            "count": 1234,
+            "first": "2022-01-04",
+            "last": "2026-12-03"
+          },
+          "execution_exit_opens": {
+            "count": 1234,
+            "first": "2022-01-05",
+            "last": "2026-12-04"
+          },
+          "failures_by_date": {},
+          "observation_days": {
+            "count": 1236,
+            "first": "2022-01-03",
+            "last": "2026-12-04"
+          },
+          "requested_date_range": [
+            "2022-01-01",
+            "2026-12-04"
+          ],
+          "rule_minus_comparator": {
+            "constant": {
+              "mean_spy_exposure_pp": -8.636353103682666,
+              "net_ce_annual_pp": -0.6551917856016134,
+              "paired_95_interval_pp": [
+                -4.82170595195261,
+                3.6391196588880974
+              ]
+            },
+            "sma200": {
+              "mean_spy_exposure_pp": -4.378864396764683,
+              "net_ce_annual_pp": -0.3855237863022163,
+              "paired_95_interval_pp": [
+                -2.3884639924946045,
+                1.6726095658171187
+              ]
+            }
+          },
+          "rule_opportunity_cost_vs_spy": {
+            "spy_minus_rule_cagr_pp": 2.925493060528405,
+            "spy_minus_rule_ending_wealth_usd_per_initial_100": 20.083614983413938
+          },
+          "signal_coverage_pct": 100.0,
+          "strategies": {
+            "bil": {
+              "annual_two_leg_turnover_pct": 20.411188247043416,
+              "cagr_pct": 3.8157364326504295,
+              "cumulative_net_return_pct": 20.126271376588335,
+              "max_drawdown_pct": -0.3054421128937501,
+              "mean_daily_two_leg_turnover_pct": 0.08099677875810879,
+              "mean_spy_exposure_pct": 0.0,
+              "net_ce_annual_pct": 3.7442777807746546,
+              "volatility_annual_pct": 0.2716591700048913
+            },
+            "constant": {
+              "annual_two_leg_turnover_pct": 87.20297764083892,
+              "cagr_pct": 9.26085074332419,
+              "cumulative_net_return_pct": 54.29587699687852,
+              "max_drawdown_pct": -20.863203068926396,
+              "mean_daily_two_leg_turnover_pct": 0.34604356206682113,
+              "mean_spy_exposure_pct": 78.10961080222398,
+              "net_ce_annual_pct": 6.975885664121541,
+              "volatility_annual_pct": 13.71747103880816
+            },
+            "rule": {
+              "annual_two_leg_turnover_pct": 1208.507454294047,
+              "cagr_pct": 7.584710420743024,
+              "cumulative_net_return_pct": 43.0463975978367,
+              "max_drawdown_pct": -14.701241359388872,
+              "mean_daily_two_leg_turnover_pct": 4.795664501166852,
+              "mean_spy_exposure_pct": 69.47325769854132,
+              "net_ce_annual_pct": 6.320693878519927,
+              "volatility_annual_pct": 9.958132692191061
+            },
+            "sma200": {
+              "annual_two_leg_turnover_pct": 481.3456803754457,
+              "cagr_pct": 8.355619134323945,
+              "cumulative_net_return_pct": 48.136270537699446,
+              "max_drawdown_pct": -16.631370798313718,
+              "mean_daily_two_leg_turnover_pct": 1.9101019062517686,
+              "mean_spy_exposure_pct": 73.852122095306,
+              "net_ce_annual_pct": 6.706217664822144,
+              "volatility_annual_pct": 11.490273612232846
+            },
+            "spy": {
+              "annual_two_leg_turnover_pct": 20.411188247043416,
+              "cagr_pct": 10.510203481271429,
+              "cumulative_net_return_pct": 63.13001258125064,
+              "max_drawdown_pct": -26.3226474210952,
+              "mean_daily_two_leg_turnover_pct": 0.08099677875810879,
+              "mean_spy_exposure_pct": 100.0,
+              "net_ce_annual_pct": 6.908868694157768,
+              "volatility_annual_pct": 17.566466496755936
+            }
+          },
+          "successful_signals": 1236,
+          "valid_production_position_counts_pct_weights": {
+            "30": 213,
+            "45": 51,
+            "60": 196,
+            "75": 60,
+            "85": 716
+          }
+        }
+      },
+      "pooled": {
+        "execution_intervals": 2240,
+        "rule_minus_comparator": {
+          "constant": {
+            "mean_spy_exposure_pp": -6.189967945081122,
+            "net_ce_annual_pp": -1.1958114027944964,
+            "paired_95_interval_pp": [
+              -4.7206611938646885,
+              2.5674151136138033
+            ]
+          },
+          "sma200": {
+            "mean_spy_exposure_pp": -3.2887176614092795,
+            "net_ce_annual_pp": -0.667298954232634,
+            "paired_95_interval_pp": [
+              -2.563940044877205,
+              1.469934196911198
+            ]
+          }
+        },
+        "rule_opportunity_cost_vs_spy": {
+          "spy_minus_rule_cagr_pp": 4.466875496905564,
+          "spy_minus_rule_ending_wealth_usd_per_initial_100": 92.73629967494801
+        },
+        "strategies": {
+          "bil": {
+            "annual_two_leg_turnover_pct": 22.488755622188904,
+            "cagr_pct": 2.5378259042360796,
+            "cumulative_net_return_pct": 24.953262299356037,
+            "max_drawdown_pct": -0.3054421128937501,
+            "mean_daily_two_leg_turnover_pct": 0.08924109373884485,
+            "mean_spy_exposure_pct": 0.0,
+            "net_ce_annual_pct": 2.505671274510775,
+            "volatility_annual_pct": 0.24719556984884494
+          },
+          "constant": {
+            "annual_two_leg_turnover_pct": 90.13383243208746,
+            "cagr_pct": 11.312223845481295,
+            "cumulative_net_return_pct": 159.24733789292148,
+            "max_drawdown_pct": -25.775398072540046,
+            "mean_daily_two_leg_turnover_pct": 0.35767393822256927,
+            "mean_spy_exposure_pct": 78.10961080222397,
+            "net_ce_annual_pct": 8.6931528225213,
+            "volatility_annual_pct": 14.243775103577047
+          },
+          "rule": {
+            "annual_two_leg_turnover_pct": 1122.319625237705,
+            "cagr_pct": 9.067252174572783,
+            "cumulative_net_return_pct": 116.30227235884468,
+            "max_drawdown_pct": -16.761171206095003,
+            "mean_daily_two_leg_turnover_pct": 4.4536493064988285,
+            "mean_spy_exposure_pct": 71.91964285714285,
+            "net_ce_annual_pct": 7.497341419726804,
+            "volatility_annual_pct": 10.884677949201198
+          },
+          "sma200": {
+            "annual_two_leg_turnover_pct": 441.0390793091123,
+            "cagr_pct": 10.15946002228507,
+            "cumulative_net_return_pct": 136.33448522641564,
+            "max_drawdown_pct": -22.45138363609148,
+            "mean_daily_two_leg_turnover_pct": 1.7501550766234615,
+            "mean_spy_exposure_pct": 75.20836051855213,
+            "net_ce_annual_pct": 8.164640373959438,
+            "volatility_annual_pct": 12.308047318866294
+          },
+          "spy": {
+            "annual_two_leg_turnover_pct": 22.488755622188904,
+            "cagr_pct": 13.534127671478346,
+            "cumulative_net_return_pct": 209.0385720337927,
+            "max_drawdown_pct": -32.04897475272268,
+            "mean_daily_two_leg_turnover_pct": 0.08924109373884485,
+            "mean_spy_exposure_pct": 100.0,
+            "net_ce_annual_pct": 9.375982942054499,
+            "volatility_annual_pct": 18.240013053092667
+          }
+        }
+      }
+    }
+  },
+  "historical_gate": {
+    "coverage_by_fold": {
+      "2018–2021": true,
+      "2022–2026-12-04": true
+    },
+    "passed": false,
+    "pooled_gain_threshold": {
+      "constant": false,
+      "sma200": false
+    },
+    "pooled_paired_lower_limit_positive": {
+      "constant": false,
+      "sma200": false
+    },
+    "positive_ce_by_fold": {
+      "2018–2021": {
+        "constant": false,
+        "sma200": false
+      },
+      "2022–2026-12-04": {
+        "constant": false,
+        "sma200": false
+      }
+    }
+  },
+  "methods": {
+    "adjustments": "Archived raw OHLC scaled with adjusted close / raw close; no separate dividends.",
+    "annualization": "252 sessions; sample variance and standard deviation.",
+    "cost_scope": "Funding, taxes and market impact are outside the simulation.",
+    "costs": "Each fold starts in cash. Fees apply to each actual traded sleeve notional including initial purchases. Turnover sums both legs over pre-trade NAV.",
+    "data_vintage": "Single retrospective back-adjusted archive; inputs within each signal are date-capped.",
+    "execution": "Adjusted t+1 open to adjusted t+2 open, both opens and the signal in the same fold.",
+    "exposure": "Arithmetic mean of post-trade SPY weights at entry opens.",
+    "failed_signals": "Carry the last target, initialized to 0% SPY. The SMA comparator carries the last SPY trend flag if missing, initially False.",
+    "gates": {
+      "minimum_pooled_annual_ce_gain_pp": 0.25,
+      "minimum_signal_coverage_pct": 95.0
+    },
+    "paired_bootstrap": {
+      "block_sessions": 20,
+      "draws": 2000,
+      "interval": "95% percentile; circular blocks drawn within each fold.",
+      "seed": 8311
+    },
+    "pooled": "Concatenated validation returns, with each fold retaining its initial fees.",
+    "primary_cost_bp": 5,
+    "signal_window": "Strictly after t minus one calendar year through completed close t.",
+    "training": "Mean of all daily rule targets; p uses all valid SPY-only flags based on 200 consecutive adjusted closes."
+  },
+  "protocol_sha256": "80ffcc4adbf450b4c180a50abda1c19ea4946e85efb3ea1d02d8bd2f25c263b8",
+  "scope": "Retrospective SPY/BIL allocation replay with SPY/QQQ signals on the frozen horizon.",
+  "training": {
+    "failures_by_date": {},
+    "mean_spy_target_pct": 78.10961080222397,
+    "observation_days": {
+      "count": 1259,
+      "first": "2013-01-02",
+      "last": "2017-12-29"
+    },
+    "requested_date_range": [
+      "2013-01-01",
+      "2017-12-31"
+    ],
+    "signal_coverage_pct": 100.0,
+    "spy_above_200_session_mean_pct": 91.50119142176331,
+    "successful_signals": 1259,
+    "valid_production_position_counts_pct_weights": {
+      "30": 75,
+      "45": 10,
+      "60": 112,
+      "75": 135,
+      "85": 927
+    },
+    "valid_spy_above200_observations": 1259
+  },
+  "versions": {
+    "numpy": "2.5.1",
+    "pandas": "3.0.5",
+    "python": "3.12.13"
+  }
+}

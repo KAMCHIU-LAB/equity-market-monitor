@@ -1,256 +1,201 @@
-"""
-A股/港股基本面分析模块
-=====================
-通过 akshare 获取 A 股和港股的估值、增长、盈利能力数据。
-信号评估基于行业基准的相对比较。
+"""沪深累计财报和港股最新财务指标，使用当前 Python 的隔离子进程访问 AKShare。"""
 
-注意: akshare 的 A 股函数和港股函数存在内部状态冲突（HTTP session/cookie 污染）。
-解决方案: A 股和港股函数各自独立 import akshare，互不干扰。
-"""
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+from datetime import date, datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
-import pandas as pd
-from industry_benchmarks import get_sector_benchmark, compare_to_benchmark
+from industry_benchmarks import compare_to_benchmark, get_sector_benchmark
+
+
+def _number(value):
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _rounded(value, places=1):
+    value = _number(value)
+    return round(value, places) if value is not None else None
+
+
+def _empty(reason):
+    return {
+        "company_name": "", "sector": "N/A", "industry": "N/A", "market_cap": None,
+        "valuation": dict.fromkeys(("PE", "ForwardPE", "PEG", "PS", "PB", "EV_EBITDA")),
+        "growth": dict.fromkeys(("RevenueGrowth_YoY", "EarningsGrowth_YoY", "EarningsGrowth_QoQ")),
+        "profitability": dict.fromkeys(("GrossMargin", "OperatingMargin", "NetMargin", "ROE", "FCF", "Revenue")),
+        "analyst": dict.fromkeys(("Recommendation", "AnalystCount", "TargetMean", "Upside")),
+        "signals": [{"name": f"🔧 基本面不可用: {reason}", "type": "neutral", "weight": 0}],
+    }
+
+
+def _period_date(label, today):
+    text = str(label)
+    if re.fullmatch(r"[0-9]{8}", text):
+        text = f"{text[:4]}-{text[4:6]}-{text[6:]}"
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text):
+        return None
+    try:
+        day = date.fromisoformat(text)
+    except ValueError:
+        return None
+    if 1 < day.year and day <= today and (day.month, day.day) in ((3, 31), (6, 30), (9, 30), (12, 31)):
+        return day
+    return None
+
+
+def _reported_periods(rows, today):
+    """Keep exact calendar periods. A contradictory duplicate metric becomes unavailable."""
+    periods = {}
+    for row in rows:
+        metric = row.get("指标")
+        if not isinstance(metric, str):
+            continue
+        for label, value in row.items():
+            day = _period_date(label, today)
+            if day is None:
+                continue
+            fields = periods.setdefault(day, {})
+            number = _number(value)
+            if number is not None:
+                fields.setdefault(metric, set()).add(number)
+    return {day: {name: next(iter(values)) for name, values in fields.items() if len(values) == 1}
+            for day, fields in periods.items()}
+
+
+def _ttm(periods, end, metric):
+    current = periods[end].get(metric)
+    if current is None or end.month == 12:
+        return current
+    annual = periods.get(date(end.year - 1, 12, 31), {}).get(metric)
+    prior = periods.get(end.replace(year=end.year - 1), {}).get(metric)
+    if annual is not None and prior is not None:
+        return _number(annual + current - prior)
+    return None
+
+
+def _growth(current, previous):
+    if current is None or previous is None or previous <= 0:
+        return None
+    return _rounded((current - previous) / previous * 100)
+
+
+def _cn_data(symbol, payload, today):
+    info = payload.get("info", {})
+    periods = _reported_periods(payload.get("rows", []), today)
+    result = _empty("缺少可核实的季度财报")
+    result.update(company_name=info.get("股票简称") or symbol, market_cap=_number(info.get("总市值")),
+                  sector=info.get("行业") or "N/A", industry=info.get("行业") or "N/A",
+                  report_notes=payload.get("notes", []))
+    if not periods:
+        return result
+    end = max(periods)
+    current = periods[end]
+    previous = periods.get(end.replace(year=end.year - 1), {})
+    revenue = _ttm(periods, end, "营业总收入")
+    profit = _ttm(periods, end, "归母净利润")
+    deducted = _ttm(periods, end, "扣非净利润")
+    result.update(report_period=end.isoformat(), growth_basis="fiscal_ytd_vs_prior_year_ytd",
+                  ttm={"revenue": revenue, "parent_net_profit": profit, "deducted_net_profit": deducted})
+    cap, price, book = result["market_cap"], _number(info.get("最新")), current.get("每股净资产")
+    if cap is not None and cap > 0:
+        if profit is not None and profit != 0:
+            result["valuation"]["PE"] = _rounded(cap / profit)
+        if revenue is not None and revenue > 0:
+            result["valuation"]["PS"] = _rounded(cap / revenue)
+    if price is not None and price > 0 and book is not None and book != 0:
+        result["valuation"]["PB"] = _rounded(price / book, 2)
+    for metric, field in (("营业总收入", "RevenueGrowth_YoY"), ("归母净利润", "EarningsGrowth_YoY")):
+        result["growth"][field] = _growth(current.get(metric), previous.get(metric))
+    if revenue is not None:
+        result["profitability"]["Revenue"] = f"¥{revenue:,.0f}"
+    # Use average attributable equity for TTM ROE; consolidated equity includes non-controlling interests.
+    equity_key = "归属于母公司股东权益合计"
+    opening, closing = previous.get(equity_key), current.get(equity_key)
+    annual_roe = current.get("净资产收益率(ROE)") if end.month == 12 else None
+    if annual_roe is not None:
+        result["profitability"]["ROE"] = _rounded(annual_roe)
+        result["roe_basis"] = "reported_full_year_pct"
+    elif profit is not None and all(v is not None and v > 0 for v in (opening, closing)):
+        result["profitability"]["ROE"] = _rounded(profit / ((opening + closing) / 2) * 100)
+        result["roe_basis"] = "ttm_profit_over_average_parent_equity"
+    quality = deducted / profit if deducted is not None and profit is not None and profit > 0 else None
+    if any(v is not None for group in ("valuation", "growth", "profitability") for v in result[group].values()):
+        result["signals"] = _evaluate_cn(result, quality)
+    return result
+
+
+def _hk_data(symbol, rows):
+    if len(rows) != 1:
+        return _empty("港股最新指标未返回唯一记录")
+    row = rows[0]
+    result = _empty("港股缺少可核实字段")
+    result.update(company_name=symbol, sector="港股", industry="港股", market_cap=_number(row.get("总市值(港元)")),
+                  report_notes=["最新指标接口未提供报告日和收入币种；滚动环比与同比口径不同。"])
+    result["valuation"].update(PE=_rounded(row.get("市盈率")), PB=_rounded(row.get("市净率"), 2))
+    result["profitability"].update(ROE=_rounded(row.get("股东权益回报率(%)")),
+                                   NetMargin=_rounded(row.get("销售净利率(%)")))
+    if any(v is not None for group in ("valuation", "profitability") for v in result[group].values()):
+        result["signals"] = _evaluate_cn(result, market="hk")
+    return result
+
+
+def _records(frame):
+    # pandas serializes missing and non-finite values as JSON null.
+    return json.loads(frame.to_json(orient="records", force_ascii=False, double_precision=15))
+
+
+def _provider_payload(ak, market, code):
+    if market == "hk":
+        return {"rows": _records(ak.stock_hk_financial_indicator_em(symbol=code))}
+    payload = {"info": {}, "rows": [], "notes": []}
+    try:
+        frame = ak.stock_individual_info_em(symbol=code, timeout=12)
+        payload["info"] = {row["item"]: row["value"] for row in _records(frame)}
+    except Exception as exc:
+        payload["notes"].append(f"个股信息获取失败: {exc}")
+    try:
+        payload["rows"] = _records(ak.stock_financial_abstract(symbol=code))
+    except Exception as exc:
+        payload["notes"].append(f"季度财报获取失败: {exc}")
+    return payload
 
 
 def get_fundamental_data_cn(symbol: str, market: str) -> dict:
-    """
-    获取 A 股/港股基本面数据。
-    """
-    try:
-        import akshare
-    except ImportError:
-        return _empty("akshare 未安装")
-
-    if market == "cn":
-        return _fetch_cn(symbol)
-    elif market == "hk":
-        return _fetch_hk(symbol)
-    else:
+    pattern = {"cn": r"([0-9]{6})(?:[.](?:SS|SZ))?", "hk": r"([0-9]{1,5})(?:[.]HK)?"}.get(market)
+    if not pattern:
         return _empty(f"不支持的市场: {market}")
-
-
-def _fetch_cn(symbol: str) -> dict:
-    """A股基本面 — 子进程隔离代理"""
-    import subprocess, json, os
-
-    # 把所有 akshare 调用放进子进程（避开代理污染）
-    code = symbol.upper().replace(".SS", "").replace(".SZ", "")
-
-    script = f'''
-import os, json, warnings
-warnings.filterwarnings("ignore")
-for k in list(os.environ.keys()):
-    if "proxy" in k.lower(): os.environ.pop(k, None)
-os.environ["NO_PROXY"]="*"
-os.environ["no_proxy"]="*"
-import akshare as ak
-import pandas as pd
-
-code = "{code}"
-
-# 基本信息
-try:
-    info_df = ak.stock_individual_info_em(symbol=code)
-    info = {{row["item"]: row["value"] for _, row in info_df.iterrows()}}
-except:
-    info = {{}}
-
-# 财务摘要
-try:
-    fin_df = ak.stock_financial_abstract(symbol=code)
-    fin_df.set_index("指标", inplace=True)
-    date_cols = [c for c in fin_df.columns if c != "选项"]
-    cols_4q = date_cols[:4]
-
-    def _get_vals(name):
-        if name not in fin_df.index: return None
-        row = fin_df.loc[name]
-        if isinstance(row, pd.DataFrame): row = row.iloc[0]
-        v = row[cols_4q] if len(cols_4q) <= len(row) else row
-        return pd.to_numeric(v, errors="coerce").tolist()
-
-    np_vals = _get_vals("归母净利润")
-    rev_vals = _get_vals("营业总收入")
-    eps_vals = _get_vals("基本每股收益")
-    bv_vals = _get_vals("每股净资产")
-    deduct_vals = _get_vals("扣非净利润")
-
-    # YoY
-    rev_growth = None; earn_growth = None
-    cur_r = _get_vals("营业总收入")
-    if cur_r and len(date_cols) >= 8:
-        prev_r = fin_df.loc["营业总收入"]
-        if isinstance(prev_r, pd.DataFrame): prev_r = prev_r.iloc[0]
-        prev_r_sum = pd.to_numeric(prev_r[date_cols[4:8]], errors="coerce").sum()
-        if prev_r_sum > 0:
-            rev_growth = (sum(cur_r) - prev_r_sum) / prev_r_sum
-    cur_n = _get_vals("归母净利润")
-    if cur_n and len(date_cols) >= 8 and "归母净利润" in fin_df.index:
-        prev_n = fin_df.loc["归母净利润"]
-        if isinstance(prev_n, pd.DataFrame): prev_n = prev_n.iloc[0]
-        prev_n_sum = pd.to_numeric(prev_n[date_cols[4:8]], errors="coerce").sum()
-        if prev_n_sum > 0:
-            earn_growth = (sum(cur_n) - prev_n_sum) / prev_n_sum
-
-    # ROE
-    roe_val = None
-    equity_row = fin_df.loc["股东权益合计(净资产)"] if "股东权益合计(净资产)" in fin_df.index else None
-    if equity_row is not None:
-        if isinstance(equity_row, pd.DataFrame): equity_row = equity_row.iloc[0]
-        equity = float(pd.to_numeric(equity_row[date_cols[0]], errors="coerce")) if date_cols else 0
-        if equity > 0 and np_vals: roe_val = sum(np_vals) / equity
-
-    result = {{
-        "company": str(info.get("股票简称", "")),
-        "industry": str(info.get("行业", "")),
-        "market_cap": float(info.get("总市值", 0) or 0),
-        "price": float(info.get("最新", 0) or 0),
-        "net_profit_ttm": sum(np_vals) if np_vals else 0,
-        "revenue_ttm": sum(rev_vals) if rev_vals else 0,
-        "eps": sum(eps_vals) if eps_vals else 0,
-        "bvps": float(bv_vals[0]) if bv_vals else 0,
-        "roe": float(roe_val or 0),
-        "deduct_ttm": sum(deduct_vals) if deduct_vals else 0,
-        "rev_growth": float(rev_growth or 0),
-        "earn_growth": float(earn_growth or 0),
-    }}
-except Exception as e:
-    result = {{"error": str(e)}}
-
-print(json.dumps(result, default=str))
-'''
-
+    match = re.fullmatch(pattern, symbol.upper().strip())
+    if not match:
+        return _empty(f"无效股票代码: {symbol}")
+    code = match[1].zfill(5) if market == "hk" else match[1]
+    timeout = 30 if market == "hk" else 60
+    env = {key: value for key, value in os.environ.items() if "proxy" not in key.lower()}
+    env.update(NO_PROXY="*", no_proxy="*")
     try:
-        r = subprocess.run(["/opt/homebrew/bin/python3.12", "-c", script],
-                          capture_output=True, text=True, timeout=60, env={k:v for k,v in os.environ.items() if "proxy" not in k.lower()})
-        if r.returncode != 0:
-            return _empty(f"A股基本面子进程失败: {r.stderr[:100]}")
-        data = json.loads(r.stdout.strip())
+        child = subprocess.run([sys.executable, str(Path(__file__).resolve()), market, code],
+                               capture_output=True, text=True, timeout=timeout, env=env)
+        if child.returncode:
+            return _empty(f"子进程失败: {child.stderr.strip()[-240:]}")
+        payload = json.loads(child.stdout)
+        if market == "hk":
+            return _hk_data(symbol, payload["rows"])
+        return _cn_data(symbol, payload, datetime.now(ZoneInfo("Asia/Shanghai")).date())
     except subprocess.TimeoutExpired:
-        return _empty("A股基本面获取超时(60s)")
-    except Exception as e:
-        return _empty(f"A股基本面异常: {e}")
+        return _empty(f"基本面获取超时({timeout}s)")
+    except (TypeError, ValueError, OSError, KeyError, AttributeError) as exc:
+        return _empty(f"基本面获取失败: {exc}")
 
-    if "error" in data:
-        return _empty(f"A股基本面: {data['error']}")
-
-    # 映射到标准格式
-    mc = data.get("market_cap", 0) or 0
-    np_ttm = data.get("net_profit_ttm", 0) or 0
-    rev_ttm = data.get("revenue_ttm", 0) or 0
-    price = data.get("price", 0) or 0
-    bvps = data.get("bvps", 0) or 0
-    roe_val = data.get("roe", 0) or 0
-    rg = data.get("rev_growth", 0) or 0
-    eg = data.get("earn_growth", 0) or 0
-    deduct_ttm = data.get("deduct_ttm", 0) or 0
-
-    pe = mc / np_ttm if (mc and np_ttm > 0) else None
-    pb = price / bvps if (price and bvps and bvps > 0) else None
-    ps = mc / rev_ttm if (mc and rev_ttm and rev_ttm > 0) else None
-
-    quality_ratio = None
-    if deduct_ttm and np_ttm and np_ttm > 0:
-        quality_ratio = deduct_ttm / np_ttm
-
-    data_out = {
-        "company_name": data.get("company", symbol),
-        "sector": data.get("industry", "N/A"),
-        "industry": data.get("industry", "N/A"),
-        "market_cap": mc if mc > 0 else None,
-        "valuation": {
-            "PE": round(pe, 1) if pe else None, "ForwardPE": None, "PEG": None,
-            "PS": round(ps, 1) if ps else None, "PB": round(pb, 1) if pb else None, "EV_EBITDA": None,
-        },
-        "growth": {
-            "RevenueGrowth_YoY": round(rg * 100, 1) if rg else None,
-            "EarningsGrowth_YoY": round(eg * 100, 1) if eg else None,
-            "EarningsGrowth_QoQ": None,
-        },
-        "profitability": {
-            "GrossMargin": None, "OperatingMargin": None, "NetMargin": None,
-            "ROE": round(roe_val * 100, 1) if roe_val else None,
-            "FCF": None, "Revenue": f"¥{rev_ttm/1e8:.0f}亿" if rev_ttm > 0 else None,
-        },
-        "analyst": {"Recommendation": None, "AnalystCount": None, "TargetMean": None, "Upside": None},
-    }
-    data_out["signals"] = _evaluate_cn(data_out, quality_ratio)
-    return data_out
-
-
-def _fetch_hk(symbol: str) -> dict:
-    """港股基本面 — 用子进程隔离 akshare 状态"""
-    import subprocess
-    import json
-
-    code = symbol.upper().replace(".HK", "")
-
-    script = f"""
-import json, os
-for k in list(os.environ.keys()):
-    if "proxy" in k.lower(): os.environ.pop(k, None)
-os.environ["NO_PROXY"]="*"
-os.environ["no_proxy"]="*"
-import akshare as ak
-fin = ak.stock_hk_financial_indicator_em(symbol='{code}')
-if fin is None or fin.empty:
-    print(json.dumps({{"error": "empty"}}))
-else:
-    row = dict(fin.iloc[0])
-    out = {{
-        "pe": float(row.get("市盈率", 0)),
-        "pb": float(row.get("市净率", 0)),
-        "revenue": float(row.get("营业总收入", 0)),
-        "net_profit": float(row.get("净利润", 0)),
-        "roe": float(row.get("股东权益回报率(%)", 0)),
-        "market_cap": float(row.get("总市值(港元)", 0)),
-    }}
-    print(json.dumps(out))
-"""
-    try:
-        result = subprocess.run(
-            ["/opt/homebrew/bin/python3.12", "-c", script],
-            capture_output=True, text=True, timeout=30,
-            env={k:v for k,v in os.environ.items() if "proxy" not in k.lower()}
-        )
-        if result.returncode != 0:
-            return _empty(f"子进程失败: {result.stderr[:100]}")
-
-        data = json.loads(result.stdout.strip())
-        if "error" in data:
-            return _empty(f"港股数据为空: {data['error']}")
-
-        pe = data.get("pe", 0) or 0
-        pb = data.get("pb", 0) or 0
-        revenue = data.get("revenue", 0) or 0
-        net_profit = data.get("net_profit", 0) or 0
-        roe = data.get("roe", 0) or 0
-        market_cap = data.get("market_cap", 0) or 0
-
-        data_out = {
-            "company_name": symbol,
-            "sector": "港股", "industry": "港股",
-            "market_cap": market_cap if market_cap > 0 else None,
-            "valuation": {
-                "PE": round(pe, 1) if pe > 0 else None, "ForwardPE": None, "PEG": None,
-                "PS": None, "PB": round(pb, 1) if pb > 0 else None, "EV_EBITDA": None,
-            },
-            "growth": {"RevenueGrowth_YoY": None, "EarningsGrowth_YoY": None, "EarningsGrowth_QoQ": None},
-            "profitability": {
-                "GrossMargin": None, "OperatingMargin": None, "NetMargin": None,
-                "ROE": round(roe, 1) if roe > 0 else None,
-                "FCF": None, "Revenue": f"HK${revenue/1e8:.0f}亿" if revenue > 0 else None,
-            },
-            "analyst": {"Recommendation": None, "AnalystCount": None, "TargetMean": None, "Upside": None},
-        }
-        data_out["signals"] = _evaluate_cn(data_out, market="hk")
-        return data_out
-
-    except subprocess.TimeoutExpired:
-        return _empty("港股数据获取超时(30s)")
-    except Exception as e:
-        import traceback
-        return _empty(f"港股异常: {e} | {traceback.format_exc()[-200:]}")
 
 def _evaluate_cn(data: dict, quality_ratio: float = None, market: str = "cn") -> list[dict]:
     """从 CN/HK 数据生成信号（基于行业基准的相对比较）"""
@@ -266,7 +211,7 @@ def _evaluate_cn(data: dict, quality_ratio: float = None, market: str = "cn") ->
 
     # PE 相对行业基准
     pe = val.get("PE")
-    if pe is not None:
+    if pe is not None and pe != 0:
         if pe < 0:
             signals.append({"name": "PE为负（亏损）", "type": "bearish", "weight": 2})
         elif benchmark and benchmark.get("PE"):
@@ -285,7 +230,7 @@ def _evaluate_cn(data: dict, quality_ratio: float = None, market: str = "cn") ->
 
     # PB 相对行业基准
     pb = val.get("PB")
-    if pb is not None:
+    if pb is not None and pb > 0:
         if pb < 1:
             signals.append({"name": f"PB={pb:.2f}（破净）", "type": "bullish", "weight": 2})
         elif benchmark and benchmark.get("PB"):
@@ -304,14 +249,14 @@ def _evaluate_cn(data: dict, quality_ratio: float = None, market: str = "cn") ->
             rg_bench = benchmark["revenue_growth"]
             comp = compare_to_benchmark(rg, rg_bench, "revenue_growth")
             signals.append({
-                "name": f"营收YoY +{rg}% vs 行业均值+{rg_bench}%: {comp['assessment']}",
+                "name": f"营收YoY {rg:+g}% vs 行业均值+{rg_bench}%: {comp['assessment']}",
                 "type": comp["signal_type"],
                 "weight": 2 if abs(comp["ratio"] - 1) > 0.3 else 1,
             })
         else:
             # 无行业基准时用绝对值
-            if rg > 30: signals.append({"name": f"营收YoY +{rg}%（高增长）", "type": "bullish", "weight": 3})
-            elif rg > 15: signals.append({"name": f"营收YoY +{rg}%（稳健）", "type": "bullish", "weight": 2})
+            if rg > 30: signals.append({"name": f"营收YoY {rg:+g}%（高增长）", "type": "bullish", "weight": 3})
+            elif rg > 15: signals.append({"name": f"营收YoY {rg:+g}%（稳健）", "type": "bullish", "weight": 2})
             elif rg < 0: signals.append({"name": f"营收YoY {rg}%（萎缩）", "type": "bearish", "weight": 3})
 
     # 盈利增速
@@ -343,22 +288,11 @@ def _evaluate_cn(data: dict, quality_ratio: float = None, market: str = "cn") ->
         elif quality_ratio < 0.5: signals.append({"name": f"扣非/归母={quality_ratio:.0%}（⚠️大量非经常性损益）", "type": "bearish", "weight": 2})
 
     if not signals:
-        signals.append({"name": "基本面数据正常", "type": "neutral", "weight": 0})
+        signals.append({"name": "已取字段未形成方向信号", "type": "neutral", "weight": 0})
     return signals
 
 
-def _safe_float(val) -> float | None:
-    if val is None: return None
-    try: return float(val)
-    except (ValueError, TypeError): return None
+if __name__ == "__main__":
+    import akshare as ak
 
-
-def _empty(reason: str) -> dict:
-    return {
-        "company_name": "", "sector": "N/A", "industry": "N/A",
-        "valuation": {"PE": None, "ForwardPE": None, "PEG": None, "PS": None, "PB": None, "EV_EBITDA": None},
-        "growth": {"RevenueGrowth_YoY": None, "EarningsGrowth_YoY": None, "EarningsGrowth_QoQ": None},
-        "profitability": {"GrossMargin": None, "OperatingMargin": None, "NetMargin": None, "ROE": None, "FCF": None, "Revenue": None},
-        "analyst": {"Recommendation": None, "AnalystCount": None, "TargetMean": None, "Upside": None},
-        "signals": [{"name": f"🔧 基本面不可用: {reason}", "type": "neutral", "weight": 0}],
-    }
+    print(json.dumps(_provider_payload(ak, sys.argv[1], sys.argv[2]), ensure_ascii=False, allow_nan=False))

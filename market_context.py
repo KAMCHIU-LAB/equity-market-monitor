@@ -8,6 +8,7 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 from config import PERIOD, INTERVAL
+from indicators import compare_indicator
 
 
 # 基准 ETF（始终拉取）
@@ -55,137 +56,128 @@ def _get_sector_etf(symbol: str) -> tuple[str, str]:
         ticker = yf.Ticker(symbol)
         info = ticker.info or {}
         sector = info.get("sector", "")
-        etf = SECTOR_ETF_MAP.get(sector, "QQQ")
-        name = SECTOR_ETF_NAMES.get(etf, "行业 ETF")
-        return etf, name
+        etf = SECTOR_ETF_MAP.get(sector, "")
+        return etf, SECTOR_ETF_NAMES.get(etf, "")
     except Exception:
-        return "QQQ", "纳斯达克100（科技股）"
+        return "", ""
 
 
-def get_market_context(symbol: str) -> dict:
-    """
-    获取市场背景数据（修复版）。
+def _session_day(stamp):
+    return pd.Timestamp(stamp).tz_localize(None).normalize()
 
-    - 始终拉取 SPY + QQQ 作为大盘基准
-    - 根据个股行业自动选择对标 ETF
-    - 计算个股 vs 各基准的相对强弱
 
-    返回:
-        {
-            "benchmarks": {...},
-            "sector_etf": str,         # 选中的行业ETF
-            "relative_strength": {},
-            "market_regime": str,
-            "signals": [...],
-        }
-        }
-    """
-    # 动态选择行业 ETF
-    sector_etf, sector_etf_name = _get_sector_etf(symbol)
+def _close_series(frame, as_of=None):
+    """Retain holes so an incomplete window cannot masquerade as a full return."""
+    empty = pd.Series(dtype=float, index=pd.DatetimeIndex([]))
+    if frame is None or frame.empty or not isinstance(frame.index, pd.DatetimeIndex):
+        return empty
+    column = "Close" if "Close" in frame else "close"
+    if column not in frame:
+        return empty
+    close = pd.to_numeric(frame[column], errors="coerce").copy()
+    close.index = close.index.tz_localize(None).normalize()
+    if not close.index.is_unique or not close.index.is_monotonic_increasing:
+        return empty
+    if as_of is not None:
+        day = _session_day(as_of)
+        close = close.loc[:day]
+        if close.empty or close.index[-1] != day:
+            return empty
+    return close.where(np.isfinite(close) & close.gt(0))
 
-    # 拉取基准 ETF + 行业 ETF
-    all_etfs = {**BASE_BENCHMARKS, sector_etf: sector_etf_name}
 
-    benchmark_data = {}
-    for etf, name in all_etfs.items():
-        try:
-            etf_ticker = yf.Ticker(etf)
-            df = etf_ticker.history(period=PERIOD, interval=INTERVAL)
-            if not df.empty:
-                df = df[df["Close"].notna()]
-                if len(df) >= 2:
-                    current = float(df["Close"].iloc[-1])
-                    prev_5d = float(df["Close"].iloc[-6]) if len(df) >= 6 else float(df["Close"].iloc[0])
-                    prev_20d = float(df["Close"].iloc[-21]) if len(df) >= 21 else float(df["Close"].iloc[0])
-                    change_5d = (current - prev_5d) / prev_5d * 100
-                    change_20d = (current - prev_20d) / prev_20d * 100
-                    ma50 = float(df["Close"].rolling(50).mean().iloc[-1]) if len(df) >= 50 else None
-                    above_ma50 = current > ma50 if ma50 else None
-
-                    benchmark_data[etf] = {
-                        "name": name,
-                        "price": round(current, 2),
-                        "change_5d": round(change_5d, 2),
-                        "change_20d": round(change_20d, 2),
-                        "above_ma50": above_ma50,
-                    }
-        except Exception:
-            continue
-
-    # 获取个股数据用于相对强弱比较
+def _fetch_close(symbol, as_of):
     try:
-        stock_ticker = yf.Ticker(symbol)
-        stock_df = stock_ticker.history(period=PERIOD, interval=INTERVAL)
-        stock_df = stock_df[stock_df["Close"].notna()]
+        frame = yf.Ticker(symbol).history(period=PERIOD, interval=INTERVAL)
     except Exception:
-        stock_df = pd.DataFrame()
+        frame = pd.DataFrame()
+    return _close_series(frame, as_of)
 
-    # 计算相对强弱（个股涨幅 / 基准涨幅）
-    relative_strength = {}
-    if len(stock_df) >= 20 and "SPY" in benchmark_data:
-        stock_20d = (float(stock_df["Close"].iloc[-1]) - float(stock_df["Close"].iloc[-21])) / float(stock_df["Close"].iloc[-21]) * 100
-        spy_20d = benchmark_data["SPY"]["change_20d"]
-        rs_20d = stock_20d - spy_20d  # 超额收益
-        relative_strength["vs_SPY_20d"] = {
-            "stock_change": round(stock_20d, 2),
-            "benchmark_change": round(spy_20d, 2),
-            "excess_return": round(rs_20d, 2),
+
+def _change(close, sessions):
+    window = close.tail(sessions + 1)
+    if len(window) < sessions + 1 or window.isna().any():
+        return None
+    return (float(window.iloc[-1]) / float(window.iloc[0]) - 1) * 100
+
+
+def _benchmarks(names, as_of):
+    summaries, histories = {}, {}
+    for symbol, name in names.items():
+        close = _fetch_close(symbol, as_of)
+        if close.empty or pd.isna(close.iloc[-1]):
+            continue
+        last = float(close.iloc[-1])
+        ma50 = close.tail(50).mean(skipna=False) if len(close) >= 50 else None
+        side = compare_indicator(last, ma50) if pd.notna(ma50) else None
+        summaries[symbol] = {
+            "name": name, "price": round(last, 2), "as_of": str(close.index[-1].date()),
+            "above_ma50": side > 0 if side is not None else None, "ma50_position": side,
+        }
+        for days in (5, 20):
+            change = _change(close, days)
+            summaries[symbol][f"change_{days}d"] = round(change, 2) if change is not None else None
+        histories[symbol] = close
+    return summaries, histories
+
+
+def get_market_context(symbol: str, *, as_of=None, stock_history=None) -> dict:
+    """Compare the individual stock and US benchmarks over matching sessions."""
+    stock = _fetch_close(symbol, as_of) if stock_history is None else _close_series(stock_history, as_of)
+    if as_of is None and not stock.empty:
+        as_of = stock.index[-1]
+    sector_etf, sector_name = _get_sector_etf(symbol)
+    names = dict(BASE_BENCHMARKS)
+    if sector_etf:
+        names[sector_etf] = sector_name
+    benchmarks, histories = _benchmarks(names, as_of)
+    relative = {}
+    for ticker, days in (("SPY", 20), ("QQQ", 5)):
+        reference = histories.get(ticker)
+        stock_change = _change(stock, days)
+        if reference is None or stock_change is None:
+            continue
+        benchmark_change = _change(reference, days)
+        start = -(days + 1)
+        if benchmark_change is None or not reference.index[start:].equals(stock.index[start:]):
+            continue
+        relative[f"vs_{ticker}_{days}d"] = {
+            "stock_change": round(stock_change, 2),
+            "benchmark_change": round(benchmark_change, 2),
+            "excess_return": round(stock_change - benchmark_change, 2),
         }
 
-    if len(stock_df) >= 5 and "QQQ" in benchmark_data:
-        stock_5d = (float(stock_df["Close"].iloc[-1]) - float(stock_df["Close"].iloc[-6])) / float(stock_df["Close"].iloc[-6]) * 100
-        qqq_5d = benchmark_data["QQQ"]["change_5d"]
-        rs_5d = stock_5d - qqq_5d
-        relative_strength["vs_QQQ_5d"] = {
-            "stock_change": round(stock_5d, 2),
-            "benchmark_change": round(qqq_5d, 2),
-            "excess_return": round(rs_5d, 2),
-        }
-
-    # 判断市场状态
-    regime = _determine_market_regime(benchmark_data, stock_df)
-
-    # 生成信号
-    signals = _generate_context_signals(benchmark_data, relative_strength, regime)
-
+    regime = _determine_market_regime(benchmarks)
     return {
-        "benchmarks": benchmark_data,
-        "sector_etf": sector_etf,
-        "sector_etf_name": sector_etf_name,
-        "relative_strength": relative_strength,
-        "market_regime": regime,
-        "signals": signals,
+        "benchmarks": benchmarks, "sector_etf": sector_etf, "sector_etf_name": sector_name,
+        "relative_strength": relative, "market_regime": regime,
+        "signals": _generate_context_signals(benchmarks, relative, regime),
     }
 
 
-def _determine_market_regime(benchmark_data: dict, stock_df: pd.DataFrame) -> dict:
-    """判断市场大环境"""
+def _determine_market_regime(benchmark_data: dict, stock_df=None) -> dict:
+    """The existing US rule needs both matching-date observations."""
     spy = benchmark_data.get("SPY", {})
     qqq = benchmark_data.get("QQQ", {})
+    side = spy.get("ma50_position")
+    change = qqq.get("change_20d")
+    if side is None or change is None or not spy.get("as_of") or spy["as_of"] != qqq.get("as_of"):
+        return {"label": "unknown", "description": "美股市场状态未评估，缺少同期 SPY 均线或 QQQ 20 日涨幅", "score": None}
 
-    score = 0
-
-    # SPY 是否在 MA50 上方
-    if spy.get("above_ma50"):
+    score = side
+    if change > 3:
         score += 1
-    elif spy.get("above_ma50") is False:
+    elif change < -3:
         score -= 1
-
-    # QQQ 20日趋势
-    if qqq.get("change_20d", 0) > 3:
-        score += 1
-    elif qqq.get("change_20d", 0) < -3:
-        score -= 1
-
     if score >= 2:
         label = "risk_on"
-        desc = "🟢 市场风险偏好（大盘强势，利于做多）"
+        desc = "🟢 美股基准偏强"
     elif score <= -2:
         label = "risk_off"
-        desc = "🔴 市场避险情绪（大盘弱势，控制仓位）"
+        desc = "🔴 美股基准偏弱"
     else:
         label = "neutral"
-        desc = "🟡 市场中性（大盘方向不明）"
+        desc = "🟡 美股基准方向中性或有分歧"
 
     return {"label": label, "description": desc, "score": score}
 
@@ -196,45 +188,34 @@ def _generate_context_signals(benchmarks: dict, relative_strength: dict, regime:
 
     # 大盘环境信号
     if regime["label"] == "risk_on":
-        signals.append({"name": "大盘环境: 强势，做多胜率较高", "type": "bullish", "weight": 1})
+        signals.append({"name": "大盘环境: 基准呈强势", "type": "bullish", "weight": 1})
     elif regime["label"] == "risk_off":
-        signals.append({"name": "大盘环境: 弱势，注意控制风险", "type": "bearish", "weight": 2})
+        signals.append({"name": "大盘环境: 基准呈弱势", "type": "bearish", "weight": 2})
 
     # 个股相对强弱
     if "vs_SPY_20d" in relative_strength:
         excess = relative_strength["vs_SPY_20d"]["excess_return"]
         if excess > 10:
-            signals.append({"name": f"20日跑赢标普 {excess}%（显著强势）", "type": "bullish", "weight": 2})
+            signals.append({"name": f"20日跑赢标普 {excess:g} 个百分点（显著强势）", "type": "bullish", "weight": 2})
         elif excess > 3:
-            signals.append({"name": f"20日跑赢标普 {excess}%（相对强势）", "type": "bullish", "weight": 1})
+            signals.append({"name": f"20日跑赢标普 {excess:g} 个百分点（相对强势）", "type": "bullish", "weight": 1})
         elif excess < -10:
-            signals.append({"name": f"20日跑输标普 {excess}%（显著弱势）", "type": "bearish", "weight": 2})
+            signals.append({"name": f"20日跑输标普 {-excess:g} 个百分点（显著弱势）", "type": "bearish", "weight": 2})
         elif excess < -3:
-            signals.append({"name": f"20日跑输标普 {excess}%（相对弱势）", "type": "bearish", "weight": 1})
+            signals.append({"name": f"20日跑输标普 {-excess:g} 个百分点（相对弱势）", "type": "bearish", "weight": 1})
 
     return signals
 
 
-CN_BENCHMARKS={"000001.SS":"上证综指","399001.SZ":"深证成指","399006.SZ":"创业板指"}
-HK_BENCHMARKS={"^HSI":"恒生指数","^HSCE":"恒生国企指数"}
+CN_BENCHMARKS = {"000001.SS": "上证综指", "399001.SZ": "深证成指", "399006.SZ": "创业板指"}
+HK_BENCHMARKS = {"^HSI": "恒生指数", "^HSCE": "恒生国企指数"}
 
-def get_market_context_cn_hk(symbol,market):
-    bm={"cn":CN_BENCHMARKS,"hk":HK_BENCHMARKS}.get(market,{})
-    bd={}
-    for etf,name in bm.items():
-        try:
-            t=yf.Ticker(etf);df=t.history(period=PERIOD,interval=INTERVAL)
-            if not df.empty:
-                df=df[df["Close"].notna()]
-                if len(df)>=2:
-                    c=float(df["Close"].iloc[-1])
-                    p5=float(df["Close"].iloc[-6]) if len(df)>=6 else float(df["Close"].iloc[0])
-                    p20=float(df["Close"].iloc[-21]) if len(df)>=21 else float(df["Close"].iloc[0])
-                    bd[etf]={"name":name,"price":round(c,2),"change_5d":round((c-p5)/p5*100,2),"change_20d":round((c-p20)/p20*100,2),"above_ma50":None}
-        except Exception:continue
-    regime=_determine_market_regime(bd,pd.DataFrame())
-    sigs=[]
-    if regime["label"]=="risk_on":sigs.append({"name":"大盘强势","type":"bullish","weight":1})
-    elif regime["label"]=="risk_off":sigs.append({"name":"大盘弱势","type":"bearish","weight":2})
-    if not sigs:sigs.append({"name":"市场背景正常","type":"neutral","weight":0})
-    return {"benchmarks":bd,"sector_etf":"","sector_etf_name":"","relative_strength":{},"market_regime":regime,"signals":sigs}
+
+def get_market_context_cn_hk(symbol, market, *, as_of=None):
+    names = {"cn": CN_BENCHMARKS, "hk": HK_BENCHMARKS}.get(market, {})
+    benchmarks, _ = _benchmarks(names, as_of)
+    regime = {"label": "unknown", "description": "本市场指数方向规则尚未验证，市场状态未评估", "score": None}
+    return {
+        "benchmarks": benchmarks, "sector_etf": "", "sector_etf_name": "",
+        "relative_strength": {}, "market_regime": regime, "signals": [],
+    }

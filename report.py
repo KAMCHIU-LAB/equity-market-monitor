@@ -9,11 +9,13 @@ from rich.table import Table
 from rich.panel import Panel
 from rich.text import Text
 from rich import box
-from rich.columns import Columns
-from datetime import datetime
+
+from analyzer import get_recommendation
 
 console = Console()
 _cur = "$"  # module-level currency symbol, set by generate_report
+_DATA_SOURCE_LABELS = {"synthetic": "模拟行情", "local_csv": "本地 CSV", "provider": "行情接口"}
+_PROTOCOL_20D_LABELS = {"up": "看多", "down": "看空", "neutral": "无判断"}
 
 
 def _score_color(score: int) -> str:
@@ -22,12 +24,6 @@ def _score_color(score: int) -> str:
     elif score >= 40: return "yellow"
     elif score >= 20: return "red"
     return "bright_red"
-
-
-def _score_bar(score: int) -> str:
-    filled = score // 5
-    empty = 20 - filled
-    return f"[{_score_color(score)}]{'█' * filled}{'░' * empty}[/{_score_color(score)}]"
 
 
 def _sig_type_icon(t: str) -> str:
@@ -43,25 +39,20 @@ def _sig_type_color(t: str) -> str:
 # ═══════════════════════════════════════════════════════════════
 
 def generate_report(analysis: dict):
-    """生成完整的六维分析报告"""
+    """输出个股方向、触发规则与行情核对信息。"""
     global _cur
     symbol = analysis["symbol"]
     market = analysis.get("market", "us")
     _cur = "¥" if market == "cn" else ("HK$" if market == "hk" else "$")
 
-    # 大标题
     _print_banner(symbol, analysis)
+    _print_verdict(analysis)
+    _print_data_completeness(analysis)
 
-    # 0. 数据交叉验证卡（跑完立刻可以跟富途对比）
+    # 日线字段与质量告警
     qr = analysis.get("quality_report")
     if qr and qr.cross_check_card:
         _print_cross_check_card(qr)
-
-    # 1. 综合评分 + 建议（最重要）
-    _print_verdict(analysis)
-
-    # 1.5 数据完整度一览
-    _print_data_completeness(analysis)
 
     # 2. 关键价位（支撑/阻力/场景）
     _print_key_levels(analysis.get("levels_data"))
@@ -90,46 +81,39 @@ def generate_report(analysis: dict):
     # 9. 信号冲突警告
     _print_conflicts(analysis.get("conflicts", []))
 
-    # 10. 风险提示
-    _print_risk_warning(analysis)
-
-    # 11. 手工核验清单
-    _print_verification_checklist(analysis)
-
-    _print_footer()
-
 
 def generate_summary_table(results: dict[str, dict]):
-    """持仓汇总对比"""
-    table = Table(title="\n📊 持仓汇总对比", box=box.ROUNDED, border_style="cyan")
-    table.add_column("代码", style="bold cyan", width=8)
-    table.add_column("价格", width=10)
-    table.add_column("5日", width=8)
-    table.add_column("评分", width=7)
-    table.add_column("趋势", width=10)
-    table.add_column("建议", width=20)
-    table.add_column("关键信号", width=35)
+    """汇总每个标的的描述性读数，保留其依据差异。"""
+    excluded = {}
+    table = Table(box=box.ROUNDED, border_style="cyan",
+                  caption="方向分反映触发的规则。各标的参与计算的信息可能不同。")
+    for heading in ("代码 / 来源", "价格", "5日", "方向分", "规则偏向", "有效方向维度", "强冲突"):
+        table.add_column(heading)
 
     for sym, a in results.items():
-        m = a.get("market", "us")
-        _cur = "¥" if m == "cn" else ("HK$" if m == "hk" else "$")
-        s = a["snapshot"]
+        if "error" in a or a.get("score") is None:
+            excluded[sym] = a.get("error") or "缺少可用评分"
+            continue
+        source = _DATA_SOURCE_LABELS.get(a.get("data_mode"), "来源未记录")
+        identity = Text(f"{sym}\n{source}")
+        currency = {"cn": "¥", "hk": "HK$"}.get(a.get("market"), "$")
+        snapshot = a["snapshot"]
+        change = snapshot.get("change_5d")
         score = a["score"]
-
-        high_sigs = [sig for sig in a.get("all_signals", []) if sig["weight"] >= 3]
-        key = high_sigs[0]["name"] if high_sigs else "—"
-
-        table.add_row(
-            sym,
-            f"{_cur}{s['price']}" if s.get("price") else "N/A",
-            f"{s.get('change_5d', 0):+.1f}%" if s.get("change_5d") else "—",
-            f"[{_score_color(score)} bold]{score}[/{_score_color(score)} bold]",
-            a["trend"]["direction"],
-            a["recommendation"][1],
-            key[:32] + ("…" if len(key) > 32 else ""),
-        )
-
-    console.print(table)
+        evidence = a.get("score_evidence", {})
+        dimension_count = len(evidence["directional_dimensions"]) if "directional_dimensions" in evidence else None
+        conflict = "有" if evidence.get("strong_conflict") else "无"
+        table.add_row(identity,
+                      f"{currency}{snapshot['price']:.2f}" if snapshot.get("price") is not None else "—",
+                      f"{change:+.1f}%" if change is not None else "—",
+                      f"[{_score_color(score)}]{score}[/]",
+                      a["recommendation"][1] if evidence else "旧版规则",
+                      str(dimension_count) if dimension_count is not None else "—",
+                      conflict if evidence else "—")
+    table.title = f"自选股方向对比 · 已评分 {len(results) - len(excluded)}/{len(results)}"
+    console.print(table if table.rows else Text(table.title, style="bold cyan"))
+    for sym, reason in excluded.items():
+        console.print(Text(f"未纳入对比 · {sym}：{reason}", style="yellow"))
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -137,75 +121,63 @@ def generate_summary_table(results: dict[str, dict]):
 # ═══════════════════════════════════════════════════════════════
 
 def _print_banner(symbol: str, analysis: dict):
-    name = (analysis.get("fundamental_data") or {}).get("company_name", symbol)
-    now = datetime.now().strftime("%Y-%m-%d %H:%M")
-
-    # 数据健康横幅
-    qr = analysis.get("quality_report")
     from data_validator import generate_health_banner
+
+    name = (analysis.get("fundamental_data") or {}).get("company_name") or symbol
+    qr = analysis.get("quality_report")
+    date = qr.metrics.get("last_data_date", "未知") if qr else "未知"
     health = generate_health_banner(qr) if qr else "⚪ 未验证"
-
-    live_info = analysis.get("live_info", {})
-    market_state = live_info.get("market_state", "?")
-    live_price = live_info.get("live_price")
-
-    text = Text()
-    text.append("╔", style="bold cyan")
-    text.append("═" * 68, style="bold cyan")
-    text.append("╗\n", style="bold cyan")
-    text.append(f"║  📊 {name} ({symbol})", style="bold white")
-    text.append(f"   {now}", style="dim")
-    text.append(" " * max(1, 38 - len(name) - len(symbol)), style="")
-    text.append("║\n", style="bold cyan")
-
-    # 数据质量行
-    health_color = "green" if "健康" in health else "yellow" if "可用" in health else "red"
-    text.append(f"║  [{health_color}]{health}[/{health_color}]", style="")
-    text.append(f" | 市场: {market_state}", style="dim")
-    if live_price:
-        text.append(f" | 实时: {_cur}{live_price:.2f}", style="dim")
-    text.append(" " * max(1, 20 - len(health)), style="")
-    text.append("║\n", style="bold cyan")
-
-    text.append("╚", style="bold cyan")
-    text.append("═" * 68, style="bold cyan")
-    text.append("╝", style="bold cyan")
-    console.print(text)
+    source = _DATA_SOURCE_LABELS.get(analysis.get("data_mode"), "未记录")
+    title = f"{name} ({symbol})" if name != symbol else symbol
+    console.print(Panel(Text(f"数据来源：{source}   日线日期：{date}\n{health}"),
+                        title=Text(title), border_style="cyan"))
 
 
 def _print_verdict(analysis: dict):
-    s = analysis["score"]
-    level, label, color = analysis["recommendation"]
+    score = analysis["score"]
+    display_band, label, color = analysis["recommendation"]
     trend = analysis["trend"]
-    conflicts = analysis.get("conflicts", [])
-
-    # 评分线
-    content = f"\n  {_score_bar(s)}\n\n"
-    content += f"  综合评分: [{_score_color(s)} bold]{s}/100[/{_score_color(s)} bold]\n"
-
-    # 如果有信号冲突，显示原始评分和调整说明
-    if conflicts:
-        raw = analysis.get("raw_score", s)
-        content += f"  [dim]（原始评分: {raw}/100，因多空冲突向中性调整）[/dim]\n"
-
-    # 如果被趋势上限锁定
-    if analysis.get("trend_capped"):
-        content += f"  [dim]（{analysis.get('trend_cap_reason', '趋势下跌，评分受限')}）[/dim]\n"
-
-    content += f"  操作建议: [{color} bold]{label}[/{color} bold]\n"
-    content += f"  趋势状态: [{color}]{trend['direction']}（{trend['strength']}度趋势）[/{color}]\n"
-    # 展示趋势判断依据
+    evidence = analysis.get("score_evidence", {})
+    content = Text()
+    content.append(f"规则方向分  {score}/100", style=f"bold {_score_color(score)}")
+    if evidence:
+        content.append(f"   {label}\n", style=color)
+        content.append(f"看多权重 {evidence['bullish_weight']}   看空权重 {evidence['bearish_weight']}\n")
+        dims = evidence["directional_dimensions"]
+        if dims:
+            content.append(f"有效方向维度 {len(dims)} 个 · {'、'.join(dims)}\n")
+        else:
+            content.append("有效方向维度 0 个 · 本次没有带方向的非零权重信号\n")
+        if evidence["trend_capped"]:
+            content.append(f"原始方向分 {evidence['raw_score']}，{analysis['trend_cap_reason']}\n")
+        content.append("多空冲突：有（双方均有权重至少为 3 的信号）\n" if evidence["strong_conflict"]
+                       else "多空冲突：未发现高权重对立信号\n")
+    else:
+        content.append("   旧版快照缺少权重与维度明细\n", style="dim")
+    content.append(f"技术趋势：{trend['direction']}")
     if trend.get("details"):
-        for d in trend["details"][:3]:
-            content += f"    [dim]↳ {d}[/dim]\n"
-
-    panel = Panel(
-        content,
-        title="🎯 综合判断",
-        border_style=color,
-        padding=(0, 3),
-    )
-    console.print(panel)
+        content.append(" · " + "；".join(trend["details"][:3]), style="dim")
+    content.append("\n预测状态：未验证。方向分描述当前规则偏向。", style="bold")
+    sensitivity = analysis.get("score_sensitivity")
+    if sensitivity is not None:
+        tested = sensitivity["votes_tested"]
+        protocol_band = sensitivity["protocol_20d_band"]
+        content.append(f"\n\n逐票敏感性演算（{tested} 票）。保留其他票和趋势封顶规则，按原权重（每点 3 分）重算。"
+                       "此演算不提供胜率。")
+        content.append(f"\n按 20 日协议阈值分档：{_PROTOCOL_20D_LABELS[protocol_band]}")
+        if not sensitivity["changes"]:
+            content.append("\n单票移除均未改变档位。" if tested else "\n本次没有实际方向票。")
+        for change in sensitivity["changes"]:
+            content.append(f"\n移除第 {change['vote_index']} 票 · {change['dimension']} · {_vote_text(change)}")
+            content.append(f"\n  {score} → {change['score']} 分")
+            if change["trend_capped"]:
+                content.append(f"（原始 {change['raw_score']}，趋势封顶）")
+            if change["display_band"] != display_band:
+                content.append(f" · 显示档 {label} → {get_recommendation(change['score'])[1]}")
+            if change["protocol_20d_band"] != protocol_band:
+                content.append(f" · 20 日协议 {_PROTOCOL_20D_LABELS[protocol_band]} → "
+                               f"{_PROTOCOL_20D_LABELS[change['protocol_20d_band']]}")
+    console.print(Panel(content, title="方向与依据", border_style=color))
 
 
 def _print_key_levels(levels_data: dict):
@@ -216,7 +188,6 @@ def _print_key_levels(levels_data: dict):
     current = levels_data.get("current_price", 0)
     supports = levels_data.get("supports", [])[:3]
     resistances = levels_data.get("resistances", [])[:3]
-    scenarios = levels_data.get("break_scenarios", [])
     rr = levels_data.get("risk_reward", {})
 
     # 价位表格
@@ -253,17 +224,16 @@ def _print_key_levels(levels_data: dict):
 
     console.print(table)
 
-    # 场景推演
-    if scenarios:
-        for sc in scenarios:
-            icon = "📈" if "上涨" in sc["direction"] else "📉"
-            console.print(f"  {icon} [bold]{sc['direction']}场景[/bold]: {sc['description']}")
+    for scenario in levels_data.get("break_scenarios", []):
+        trigger = scenario.get("trigger")
+        if trigger:
+            distance = scenario.get("upside_pct", scenario.get("downside_pct"))
+            detail = f" · 距现价 {distance:.1f}%" if distance is not None else ""
+            console.print(Text(f"  观察条件：{trigger.replace('$', _cur)}{detail}"))
 
-    # 风险收益比
-    if rr.get("ratio"):
-        r_color = "green" if rr["ratio"] > 2 else "yellow" if rr["ratio"] > 1 else "red"
-        console.print(f"  🎲 [bold]风险收益比[/bold]: [{r_color}]{rr['assessment']}[/{r_color}]")
-
+    # 距离采用当前支撑、阻力报价，仅描述已观测的价格位置。
+    if rr.get("ratio") is not None:
+        console.print(f"  上方阻力距离 / 下方支撑距离：{rr['ratio']:.2f}")
     console.print()
 
 
@@ -280,10 +250,10 @@ def _print_news_section(sentiment_data: dict):
     label = {"bullish": "看好", "bearish": "看空", "neutral": "中性"}.get(overall, "—")
     source = sentiment_data.get("source", "未知来源")
 
-    title_text = f"📰 热点事件 · 情绪{label} {emoji} (评分: {score:+d}) · 源: {source}"
+    title_text = f"📰 新闻情绪 {label} {emoji} · 词项净分 {score:+d} · {source}"
 
     if not articles:
-        console.print(Panel(f"[dim]暂无相关新闻（数据源: {source}）[/dim]", title=title_text, border_style="cyan"))
+        console.print(f"[dim]新闻情绪：没有可供分析的文章（{source}）[/dim]")
         return
 
     # 展示前 5 条
@@ -312,16 +282,25 @@ def _print_technical_snapshot(snapshot: dict):
     s = snapshot
 
     # 价格
-    chg = f"{s.get('change_5d', 0):+.2f}%" if s.get("change_5d") else "—"
-    _add("最新价", f"{_cur}{s.get('price', 'N/A')}", f"5日涨跌: {chg}")
+    change = s.get("change_5d")
+    chg = f"{change:+.2f}%" if change is not None else "—"
+    _add("最新价", f"{_cur}{s.get('price', 'N/A')}", f"5日涨跌 {chg}")
 
-    # 均线
-    if s.get("MA50"):
-        above = s["price"] and s["price"] > s["MA50"]
-        _add("MA50（中期）", f"{_cur}{s['MA50']}", "股价在上方 ✅" if above else "股价跌破 ⚠️", warn=not above)
-    if s.get("MA200"):
-        above = s["price"] and s["price"] > s["MA200"]
-        _add("MA200（牛熊线）", f"{_cur}{s['MA200']}", "股价在上方 ✅" if above else "股价跌破 🚨", warn=not above)
+    if "realized_volatility_20d_annualized_pct" in s:
+        vol = s["realized_volatility_20d_annualized_pct"]
+        _add("已实现波动率", f"{vol:.2f}%" if vol is not None else "—",
+             "近20个交易日 · 年化" if vol is not None else "需完整的美股复权收盘价")
+
+    for field in ("MA50", "MA200"):
+        mean = s.get(field)
+        if mean is None or s.get("price") is None:
+            continue
+        position = "股价与均线持平"
+        if s["price"] > mean:
+            position = "股价高于均线"
+        elif s["price"] < mean:
+            position = "股价低于均线"
+        _add(field, f"{_cur}{mean}", position)
 
     # RSI
     if s.get("RSI") is not None:
@@ -340,7 +319,7 @@ def _print_technical_snapshot(snapshot: dict):
     # MACD
     if s.get("MACD_HIST") is not None:
         h = s["MACD_HIST"]
-        _add("MACD 柱", f"{h:.4f}", "多头动能" if h > 0 else "空头动能")
+        _add("MACD 柱", f"{h:.4f}", "多头动能" if h > 0 else "空头动能" if h < 0 else "零轴")
 
     # KDJ
     if s.get("KDJ_J") is not None:
@@ -386,6 +365,8 @@ def _print_fundamental_section(fd: dict):
     if not fd:
         return
 
+    if not any(fd.get(group) for group in ("valuation", "growth", "profitability", "analyst")):
+        return
     # 公司信息
     info_table = Table(title="🏢 基本面 · 估值与增长", box=box.ROUNDED, border_style="green")
     info_table.add_column("指标", style="cyan", width=18)
@@ -405,14 +386,16 @@ def _print_fundamental_section(fd: dict):
         name_short = company[:25] + ("…" if len(company) > 25 else "")
         console.print(f"  [bold]{name_short}[/bold] · {sector} · {fd.get('industry', 'N/A')}")
 
-    # 两列估值+增长
+    def display(value, suffix=""):
+        return "—" if value is None else f"{value}{suffix}"
+
     rows = [
-        ("PE (TTM)", f"{val.get('PE', 'N/A')}", "Forward PE", f"{val.get('ForwardPE', 'N/A')}"),
-        ("PEG", f"{val.get('PEG', 'N/A')}", "PS", f"{val.get('PS', 'N/A')}"),
-        ("营收 YoY", f"{growth.get('RevenueGrowth_YoY', 'N/A')}%", "盈利 YoY", f"{growth.get('EarningsGrowth_YoY', 'N/A')}%"),
-        ("毛利率", f"{prof.get('GrossMargin', 'N/A')}%", "净利率", f"{prof.get('NetMargin', 'N/A')}%"),
-        ("ROE", f"{prof.get('ROE', 'N/A')}%", "FCF", f"{prof.get('FCF', 'N/A')}"),
-        ("分析师评级", f"{analyst.get('Recommendation', 'N/A')}", "上行空间", f"{analyst.get('Upside', 'N/A')}%"),
+        ("PE (TTM)", display(val.get("PE")), "Forward PE", display(val.get("ForwardPE"))),
+        ("PEG", display(val.get("PEG")), "PS", display(val.get("PS"))),
+        ("营收 YoY", display(growth.get("RevenueGrowth_YoY"), "%"), "盈利 YoY", display(growth.get("EarningsGrowth_YoY"), "%")),
+        ("毛利率", display(prof.get("GrossMargin"), "%"), "净利率", display(prof.get("NetMargin"), "%")),
+        ("ROE", display(prof.get("ROE"), "%"), "FCF", display(prof.get("FCF"))),
+        ("分析师评级", display(analyst.get("Recommendation")), "上行空间", display(analyst.get("Upside"), "%")),
     ]
     for r in rows:
         info_table.add_row(r[0], r[1], r[2], r[3])
@@ -430,24 +413,21 @@ def _print_options_section(od: dict):
     table.add_column("数值", width=40)
 
     pcr_near = od.get("put_call_ratio_near") or {}
-    pcr_monthly = od.get("put_call_ratio_monthly") or {}
     max_pain = od.get("max_pain")
     unusual = od.get("unusual_activity", [])
 
-    if pcr_near.get("volume_pcr"):
-        vpcr = pcr_near["volume_pcr"]
-        sentiment = "🟢 极度看涨" if vpcr < 0.5 else "🟢 偏看涨" if vpcr < 0.7 else "🔴 偏看空" if vpcr > 1.5 else "🟡 中性"
-        table.add_row("P/C 成交量比 (近期)", f"{vpcr}  ({sentiment})")
+    if pcr_near.get("volume_pcr") is not None:
+        table.add_row("P/C 成交量比 (近期)", str(pcr_near["volume_pcr"]))
 
-    if pcr_near.get("oi_pcr"):
+    if pcr_near.get("oi_pcr") is not None:
         table.add_row("P/C 持仓比 (近期)", f"{pcr_near['oi_pcr']}")
 
     if max_pain:
         table.add_row("最大痛点", f"{_cur}{max_pain:.0f}")
 
-    if pcr_near.get("total_call_volume"):
-        table.add_row("Call 总成交量", f"{pcr_near['total_call_volume']:,}张")
-        table.add_row("Put 总成交量", f"{pcr_near['total_put_volume']:,}张")
+    for key, label in (("total_call_volume", "Call 总成交量"), ("total_put_volume", "Put 总成交量")):
+        if pcr_near.get(key) is not None:
+            table.add_row(label, f"{pcr_near[key]:,}张")
 
     console.print(table)
 
@@ -485,7 +465,10 @@ def _print_market_context(cd: dict):
     sector_etf = cd.get("sector_etf", "")
     sector_name = cd.get("sector_etf_name", "")
 
-    title = f"🌍 市场背景"
+    if not (regime.get("description") or benchmarks or rs):
+        return
+
+    title = "🌍 市场背景"
     if sector_etf:
         title += f" · 行业对标: {sector_etf}（{sector_name}）"
 
@@ -499,18 +482,22 @@ def _print_market_context(cd: dict):
         table.add_row(
             f"{etf} ({data['name']})",
             f"{_cur}{data['price']:.2f}" if data.get("price") else "N/A",
-            f"{data.get('change_5d', 0):+.1f}%" if data.get("change_5d") else "—",
-            f"{data.get('change_20d', 0):+.1f}%" if data.get("change_20d") else "—",
+            f"{data['change_5d']:+.1f}%" if data.get("change_5d") is not None else "—",
+            f"{data['change_20d']:+.1f}%" if data.get("change_20d") is not None else "—",
         )
 
-    console.print(table)
+    if benchmarks:
+        console.print(table)
 
     # 相对强弱
     if rs:
         for key, val in rs.items():
             excess = val["excess_return"]
-            icon = "🟢" if excess > 0 else "🔴"
-            console.print(f"  {icon} {key}: 个股 {val['stock_change']:+.1f}% vs 基准 {val['benchmark_change']:+.1f}% （超额 {excess:+.1f}%）")
+            icon = "🟢" if excess > 0 else "🔴" if excess < 0 else "⚪"
+            console.print(
+                f"  {icon} {key}: 个股 {val['stock_change']:+.1f}% vs 基准 {val['benchmark_change']:+.1f}%"
+                f" （相差 {excess:+.1f} 个百分点）"
+            )
 
     # 市场状态
     if regime.get("description"):
@@ -528,12 +515,16 @@ def _print_valuation_history(vd: dict):
     table.add_column("数值", width=18)
     table.add_column("判断", width=30)
 
+    if not any(vd.get(key) is not None for key in ("current_pe", "forward_pe", "price_percentile_1y",
+                                                       "price_percentile_3y", "price_percentile_5y", "price_vs_ma200")):
+        return
+
     # PE
     pe = vd.get("current_pe")
     fpe = vd.get("forward_pe")
-    if pe:
+    if pe is not None:
         table.add_row("当前 PE (TTM)", f"{pe}", vd.get("pe_assessment", ""))
-    if fpe:
+    if fpe is not None:
         table.add_row("Forward PE", f"{fpe}", "")
 
     # 价格分位
@@ -564,95 +555,62 @@ def _print_valuation_history(vd: dict):
     console.print()
 
 
+def _vote_text(signal):
+    sign = "+" if signal["type"] == "bullish" else "−"
+    source = f"（共同来源 {signal['source_group']}）" if signal.get("source_group") else ""
+    return f"{sign}{signal['weight']}  {signal['name']}{source}"
+
+
 def _print_signals_by_dimension(signals_by_dim: dict):
     """按维度分组展示多空信号"""
     if not signals_by_dim:
         return
 
-    dim_order = ["技术面", "基本面", "历史估值", "新闻情绪", "期权资金", "市场背景", "关键价位"]
-    rows = []
-
-    for dim in dim_order:
-        if dim not in signals_by_dim:
-            continue
-        d = signals_by_dim[dim]
-        bull_count = len(d["bullish"])
-        bear_count = len(d["bearish"])
-        neutral_count = len(d["neutral"])
-
-        # 找出最高权重信号
-        all_in_dim = d["bullish"] + d["bearish"] + d["neutral"]
-        top = max(all_in_dim, key=lambda s: s["weight"]) if all_in_dim else None
-
-        bull_str = f"[green]🟢 ×{bull_count}[/green]" if bull_count else ""
-        bear_str = f"[red]🔴 ×{bear_count}[/red]" if bear_count else ""
-        neu_str = f"[yellow]🟡 ×{neutral_count}[/yellow]" if neutral_count else ""
-
-        row = f"  [bold]{dim}[/bold]: {bull_str} {bear_str} {neu_str}"
-        if top:
-            row += f"  →  [dim]{top['name'][:40]}[/dim]"
-        rows.append(row)
-
-    console.print(Panel("\n".join(rows), title="📶 多维度信号汇总", border_style="cyan"))
+    table = Table(title="各维度触发规则", box=box.SIMPLE, border_style="cyan")
+    table.add_column("维度", style="bold", no_wrap=True)
+    table.add_column("带权方向信号")
+    for dimension, signals in signals_by_dim.items():
+        contributions = []
+        for side in ("bullish", "bearish"):
+            for signal in signals[side]:
+                if signal["weight"]:
+                    contributions.append(_vote_text(signal))
+        if not contributions:
+            neutral = signals["neutral"]
+            contributions.append(neutral[0]["name"] if neutral else "无带权方向信号")
+        table.add_row(dimension, Text("\n".join(contributions)))
+    console.print(table)
 
 
 def _print_conflicts(conflicts: list):
-    """信号冲突警告"""
-    if not conflicts:
-        return
-
-    for c in conflicts:
+    for conflict in conflicts:
         lines = [
-            f"[bold red]{c['message']}[/bold red]",
-            "",
-            f"看涨: {'; '.join(c['bull_signals'][:3])}",
-            f"看空: {'; '.join(c['bear_signals'][:3])}",
-            "",
-            f"[bold yellow]💡 {c['advice']}[/bold yellow]",
+            "同时触发的看多规则：" + "、".join(conflict["bull_signals"]),
+            "同时触发的看空规则：" + "、".join(conflict["bear_signals"]),
         ]
-        console.print(Panel("\n".join(lines), title="⚠️ 信号冲突", border_style="red"))
-
-
-def _print_risk_warning(analysis: dict):
-    """风险提示"""
-    bearish = [s for s in analysis.get("all_signals", []) if s["type"] == "bearish" and s["weight"] >= 3]
-    score = analysis["score"]
-    conflicts = analysis.get("conflicts", [])
-
-    warnings = []
-    if score < 40:
-        warnings.append("⚠️ 综合评分偏低，建议减仓或观望")
-    if score > 80:
-        warnings.append("💡 综合评分优秀，但请始终设置止损")
-    if bearish:
-        warnings.append(f"🚨 高危看空信号: {bearish[0]['name'][:50]}")
-    if conflicts:
-        warnings.append("⚠️ 多空信号冲突，等待方向明朗")
-
-    if warnings:
-        console.print(Panel("\n".join(warnings), title="⚠️ 风险提示", border_style="red"))
+        console.print(Panel(Text("\n".join(lines)), title="多空冲突明细", border_style="yellow"))
 
 
 def _print_cross_check_card(report):
-    """打印数据交叉验证卡 — 跑完立刻跟富途对比"""
-    from data_validator import generate_health_banner
+    """展示本次输入和质量告警。"""
     card = report.cross_check_card
     if not card:
         return
 
-    health = generate_health_banner(report)
-
-    table = Table(title=f"🔍 数据交叉验证（{health}）", box=box.ROUNDED, border_style="yellow")
-    table.add_column("字段", style="cyan", width=14)
-    table.add_column("系统值（yfinance）", width=22)
-    table.add_column("富途值（手动填入）", style="yellow", width=22)
-    table.add_column("✓?", width=6)
-
-    for f in ["数据日期", "收盘价(yf)", "实时价(yf)", "货币", "交易所", "市场状态"]:
-        if f in card:
-            table.add_row(f, str(card[f]), "________", "⬜")
-
+    table = Table(title="日线核对字段", box=box.SIMPLE)
+    table.add_column("字段", style="cyan")
+    table.add_column("输入值")
+    fields = {"数据日期": "数据日期", "收盘价(yf)": "末行收盘价", "实时价(yf)": "报价",
+              "货币": "货币", "交易所": "交易所", "市场状态": "市场状态"}
+    for key, label in fields.items():
+        if key in card and card[key] not in (None, "N/A", "UNKNOWN", "?"):
+            table.add_row(label, str(card[key]))
     console.print(table)
+
+    if report.metrics.get("zero_volume_rows"):
+        for check in report.checks:
+            if check["name"] == "零成交量" and check["passed"]:
+                console.print(f"  [dim]零成交量 · {check['detail']}[/dim]")
 
     # 如果有告警，直接标出来
     for e in report.errors:
@@ -660,45 +618,26 @@ def _print_cross_check_card(report):
     for w in report.warnings:
         console.print(f"  ⚠️  [yellow]{w}[/yellow]")
 
-    console.print("  [dim]👆 请打开富途对比。一致=数据可信。不一致=看上方告警。[/dim]\n")
 
 
 def _print_data_completeness(analysis: dict):
-    """数据完整度一览 — 一眼看出哪些维度有数据、哪些缺失"""
-    dims = {
-        "技术指标": analysis["snapshot"].get("RSI") is not None,
-        "基本面": bool(analysis.get("fundamental_data", {}).get("valuation")),
-        "历史估值": bool(analysis.get("valuation_data", {}).get("current_pe")),
-        "新闻情绪": bool(analysis.get("sentiment_data", {}).get("articles")),
-        "期权数据": bool(analysis.get("options_data", {}).get("available")),
-        "大盘对标": bool(analysis.get("context_data", {}).get("benchmarks")),
-        "关键价位": bool(analysis.get("levels_data", {}).get("supports")),
+    """按分析入口记录的来源状态展示数据覆盖。"""
+    coverage = (analysis.get("score_evidence") or {}).get("field_coverage")
+    if not coverage:
+        return
+    labels = {
+        "observed": "已返回数据",
+        "no_data": "缺少数据",
+        "not_requested": "未请求",
+        "unsupported": "暂不支持",
     }
-
-    bars = []
-    for name, ok in dims.items():
-        bars.append(f"[{'green' if ok else 'red'}]{'●' if ok else '○'} {name}[/{'green' if ok else 'red'}]")
-
-    console.print(f"  [dim]数据完整度: {' · '.join(bars)}[/dim]\n")
-
-
-def _print_verification_checklist(analysis: dict):
-    """手工核验清单 — 跑完报告后你该做的 5 件事"""
-    qr = analysis.get("quality_report")
-    is_backfilled = qr.metrics.get("is_backfilled") if qr else False
-    market_state = (analysis.get("live_info") or {}).get("market_state", "?")
-
-    items = [
-        "对比富途最新价：系统显示 " + _cur + f"{analysis['snapshot']['price']:.2f}" if analysis['snapshot'].get('price') else "对比富途最新价",
-        "对比富途昨收价：交叉验证卡里的「收盘价(yf)」vs 富途昨收",
-        "检查数据日期：交叉验证卡里的「数据日期」是否 = 最近交易日",
-        ("⚠️ 数据是实时回填的（yahoo未结算），和富途盘后价对比" if is_backfilled else "✅ 数据是已结算收盘价，和富途日K收盘价对比"),
-        f"市场状态: {market_state}（PRE=盘前 POST=盘后 REGULAR=正常 CLOSED=已收盘）",
-    ]
-
-    lines = "\n".join(f"  {i+1}. {item}" for i, item in enumerate(items))
-
-    console.print(Panel(lines, title="📋 核验清单（手动——确保数据可信）", border_style="dim"))
+    lines = []
+    for status, label in labels.items():
+        dimensions = [name for name, value in coverage.items() if value == status]
+        if dimensions:
+            lines.append(f"{label}：{'、'.join(dimensions)}")
+    if lines:
+        console.print("   ".join(lines))
 
 
 def _print_footer():
@@ -901,8 +840,10 @@ def _sector_rotation_advice(result: dict) -> str:
 
 def print_market_status_report(status: dict):
     """打印大盘状态灯报告"""
+    from rich.markup import escape
+
     light = status["light"]
-    border_color = {"green": "green", "yellow": "yellow", "red": "red"}[light]
+    border_color = {"green": "green", "yellow": "yellow", "red": "red", "unknown": "white"}[light]
 
     console.print(f"\n[bold {border_color}]╔══════════════════════════════════════════════════════════╗[/bold {border_color}]")
     console.print(f"[bold {border_color}]║[/bold {border_color}]   {status['light_emoji']} 大盘状态灯  |  {status['timestamp']:<32s} [bold {border_color}]║[/bold {border_color}]")
@@ -911,22 +852,26 @@ def print_market_status_report(status: dict):
     # 1. 状态大标题
     console.print(Panel(
         f"\n  [bold {border_color}]{status['title']}[/bold {border_color}]\n\n"
-        f"  {status['description']}\n",
+        f"  {escape(status['description'])}\n",
         title="🚦 当前状态",
         border_style=border_color,
         padding=(0, 3),
     ))
 
-    # 2. 仓位建议
+    if light == "unknown":
+        _print_footer()
+        return
+
+    # 2. 仓位规则参考
     pos = status["position_advice"]
     pos_bar = "█" * (pos // 5) + "░" * (20 - pos // 5)
     pos_color = "green" if pos >= 70 else "yellow" if pos >= 50 else "red"
 
     console.print(Panel(
-        f"\n  建议股票仓位: [{pos_color} bold]{pos}%[/{pos_color} bold]\n"
+        f"\n  股票仓位（规则参考）: [{pos_color} bold]{pos}%[/{pos_color} bold]\n"
         f"  [{pos_color}]{pos_bar}[/{pos_color}]\n\n"
         f"  [dim]（含核心指数 + 卫星个股，不含债券/黄金/现金）[/dim]\n",
-        title="📊 仓位建议",
+        title="📊 仓位规则参考",
         border_style=pos_color,
         padding=(0, 3),
     ))
@@ -962,6 +907,7 @@ def print_market_status_report(status: dict):
         color = "green" if val > 0 else "red"
         return f"[{color}]{val:+.2f}%[/{color}]"
 
+    table.add_row("日线日期", spy.get("latest_bar_date") or "—", qqq.get("latest_bar_date") or "—")
     table.add_row("最新价", fmt_price(spy), fmt_price(qqq))
     table.add_row("5日涨跌", fmt_chg(spy.get("change_5d")), fmt_chg(qqq.get("change_5d")))
     table.add_row("20日涨跌", fmt_chg(spy.get("change_20d")), fmt_chg(qqq.get("change_20d")))

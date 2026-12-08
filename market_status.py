@@ -3,7 +3,7 @@ Market Regime Detection
 =======================
 Determine market regime based on SPY/QQQ moving average crossovers,
 trend direction, and volatility. Outputs a traffic-light signal
-with position sizing recommendations.
+with rule-based position references.
 
 Regime Logic:
   - Green  (Bull):     SPY > MA50 > MA200, MA50 upward   → 75-85% position
@@ -13,8 +13,8 @@ Regime Logic:
 Usage:
     from market_status import get_market_status
     status = get_market_status()
-    # status["light"] → "green" | "yellow" | "red"
-    # status["position_advice"] → 仓位建议百分比
+    # status["light"] → "green" | "yellow" | "red" | "unknown"
+    # status["position_advice"] → 规则参考百分比，或 None
 """
 
 import yfinance as yf
@@ -23,7 +23,10 @@ import pandas as pd
 import numpy as np
 import time
 import random
-from datetime import datetime
+from datetime import date, datetime
+
+from data_validator import _session_dates, latest_published_session
+from index_market_sessions import EASTERN
 
 
 def _fetch_with_retry(symbol: str, period: str = "1y", max_retries: int = 3) -> pd.DataFrame | None:
@@ -50,11 +53,12 @@ def get_market_status(verbose: bool = True) -> dict:
 
     返回:
         {
-            "light": "green" | "yellow" | "red",
-            "light_emoji": "🟢" | "🟡" | "🔴",
+            "light": "green" | "yellow" | "red" | "unknown",
+            "light_emoji": "🟢" | "🟡" | "🔴" | "⚪",
             "title": str,           # 一句话标题
             "description": str,     # 详细描述
-            "position_advice": int, # 建议股票仓位百分比 (0-100)
+            "position_advice": int | None, # 规则参考仓位百分比 (0-100)
+            "position_advice_label": str | None,
             "spy": {...},           # SPY 详细数据
             "qqq": {...},           # QQQ 详细数据
             "cross_status": str,    # 金叉/死叉/纠缠
@@ -67,19 +71,25 @@ def get_market_status(verbose: bool = True) -> dict:
     if verbose:
         print("\n  ⏳ 正在分析大盘状态…")
 
-    # 拉取 SPY 和 QQQ 数据（需要 >=200 天算 MA200）
-    spy_data = _fetch_index_data("SPY", "标普500", verbose)
+    # 两个指数使用同一美股会话截止时间，避免取数期间跨过日线发布时间。
+    now = datetime.now(EASTERN)
+    expected_session = latest_published_session("SPY", now)
+    spy_data = _fetch_index_data("SPY", "标普500", expected_session, verbose)
     time.sleep(random.uniform(0.5, 1.0))
-    qqq_data = _fetch_index_data("QQQ", "纳指100", verbose)
+    qqq_data = _fetch_index_data("QQQ", "纳指100", expected_session, verbose)
 
     # 核心判断逻辑
     light, title, description, position, regime, cross_status, checklist = \
         _evaluate_status(spy_data, qqq_data)
 
-    # 生成信号
-    signals = _generate_status_signals(light, spy_data, qqq_data, regime)
+    if verbose and light != "unknown":
+        for data in (spy_data, qqq_data):
+            chg = f"{data['change_20d']:+.1f}%"
+            ma_info = f"MA50={data['ma50']:.0f} MA200={data['ma200']:.0f}"
+            print(f"    ✓ {data['symbol']} ({data['name']}): ${data['price']:.2f}  20日 {chg}  {ma_info}")
 
-    emoji = {"green": "🟢", "yellow": "🟡", "red": "🔴"}[light]
+    signals = _generate_status_signals(light, spy_data, qqq_data, regime) if light != "unknown" else []
+    emoji = {"green": "🟢", "yellow": "🟡", "red": "🔴", "unknown": "⚪"}[light]
 
     return {
         "light": light,
@@ -87,6 +97,7 @@ def get_market_status(verbose: bool = True) -> dict:
         "title": f"{emoji} {title}",
         "description": description,
         "position_advice": position,
+        "position_advice_label": "规则参考" if position is not None else None,
         "spy": spy_data,
         "qqq": qqq_data,
         "cross_status": cross_status,
@@ -97,13 +108,29 @@ def get_market_status(verbose: bool = True) -> dict:
     }
 
 
-def _fetch_index_data(symbol: str, name: str, verbose: bool = True) -> dict:
+def _fetch_index_data(symbol: str, name: str, expected_session: date | None, verbose: bool = True) -> dict:
     """拉取单个指数的数据并计算关键指标"""
+    result = {
+        "symbol": symbol,
+        "name": name,
+        "latest_bar_date": None,
+        "expected_session": expected_session.isoformat() if expected_session else None,
+    }
     try:
+        if expected_session is None:
+            return {**result, "error": "无法确认最近已收盘交易日"}
+
         df = _fetch_with_retry(symbol, period="1y")
 
         if df is None or df.empty:
-            return {"symbol": symbol, "name": name, "error": "数据获取失败"}
+            return {**result, "error": "数据获取失败"}
+
+        last = _session_dates(df.index, EASTERN)[-1].date()
+        result["latest_bar_date"] = last.isoformat()
+        if last > expected_session:
+            return {**result, "error": f"{last} 日线未确认，最近应有完整交易日 {expected_session}"}
+        if last < expected_session:
+            return {**result, "error": f"日线陈旧（最新 {last}，最近应有完整交易日 {expected_session}）"}
 
         # 标准化列名
         rename = {}
@@ -115,11 +142,21 @@ def _fetch_index_data(symbol: str, name: str, verbose: bool = True) -> dict:
                 rename[col] = "high"
             elif "low" in cl:
                 rename[col] = "low"
-        df.rename(columns=rename, inplace=True)
+        df = df.rename(columns=rename)
+        if "close" not in df.columns or pd.isna(df["close"].iloc[-1]):
+            return {**result, "error": "缺少最新交易日收盘价"}
         df = df[df["close"].notna()]
 
-        if len(df) < 50:
-            return {"symbol": symbol, "name": name, "error": "数据不足（<50天）"}
+        # SPY 评分还使用 MA200 的 20 日斜率，QQQ 详情需要 MA200。
+        min_history = 220 if symbol == "SPY" else 200
+        if len(df) < min_history:
+            return {**result, "error": f"历史不足（{len(df)} 根有效日线，至少需要 {min_history} 根）"}
+        if not (np.isfinite(df["close"]) & (df["close"] > 0)).all():
+            return {**result, "error": "收盘价无效"}
+        if symbol == "SPY" and (
+            "high" not in df.columns or not (np.isfinite(df["high"]) & (df["high"] > 0)).all()
+        ):
+            return {**result, "error": "缺少有效最高价，无法计算回撤"}
 
         price = float(df["close"].iloc[-1])
 
@@ -160,9 +197,8 @@ def _fetch_index_data(symbol: str, name: str, verbose: bool = True) -> dict:
         # 金叉/死叉检测
         cross = _detect_cross(df)
 
-        result = {
-            "symbol": symbol,
-            "name": name,
+        return {
+            **result,
             "price": round(price, 2),
             "ma20": round(ma20, 2) if ma20 else None,
             "ma50": round(ma50, 2) if ma50 else None,
@@ -181,18 +217,10 @@ def _fetch_index_data(symbol: str, name: str, verbose: bool = True) -> dict:
             "error": None,
         }
 
-        if verbose:
-            chg = f"{change_20d:+.1f}%" if change_20d is not None else "N/A"
-            ma_info = f"MA50={ma50:.0f}" if ma50 else ""
-            ma_info += f" MA200={ma200:.0f}" if ma200 else ""
-            print(f"    ✓ {symbol} ({name}): ${price:.2f}  20日 {chg}  {ma_info}")
-
-        return result
-
     except Exception as e:
         if verbose:
             print(f"    ✗ {symbol}: {e}")
-        return {"symbol": symbol, "name": name, "error": str(e)}
+        return {**result, "error": str(e) or "日线数据处理失败"}
 
 
 def _calc_change(df: pd.DataFrame, days: int) -> float | None:
@@ -274,18 +302,17 @@ def _detect_cross(df: pd.DataFrame) -> dict:
 
 def _evaluate_status(
     spy: dict, qqq: dict
-) -> tuple[str, str, str, int, str, str, list[str]]:
+) -> tuple[str, str, str, int | None, str, str, list[str]]:
     """
     综合评估大盘状态，输出交通灯。
 
     返回: (light, title, description, position%, regime, cross_status, checklist)
     """
-    if spy.get("error") or qqq.get("error"):
+    errors = [f"{data['symbol']}：{data['error']}" for data in (spy, qqq) if data.get("error")]
+    if errors:
         return (
-            "yellow", "数据不完整",
-            "部分指数数据获取失败，无法完整判断",
-            60, "unknown", "unknown",
-            ["等待数据恢复后重新评估"],
+            "unknown", "数据不足以判断", " | ".join(errors),
+            None, "unknown", "unknown", [],
         )
 
     score = 0
@@ -373,8 +400,8 @@ def _evaluate_status(
         regime = "bull_trend"
         position = 85
         checklist = [
-            "核心仓位满配（指数 ETF 65%）",
-            "卫星仓位可加至上限（25%）",
+            "核心仓位满配",
+            "卫星仓位可加至上限",
             "逢回调积极加仓科技巨头",
             "止损线设宽一些（-20%），让利润奔跑",
         ]
@@ -384,8 +411,8 @@ def _evaluate_status(
         regime = "mild_bull"
         position = 75
         checklist = [
-            "核心仓位正常配置（65%）",
-            "卫星仓位正常（20%）",
+            "核心仓位正常配置",
+            "卫星仓位正常",
             "回调到 MA50 附近可以加仓",
             "止损线 -15%",
         ]
@@ -395,9 +422,9 @@ def _evaluate_status(
         regime = "consolidation"
         position = 60
         checklist = [
-            "核心仓位保持（65%），不追加",
-            "卫星仓位缩减至 15%",
-            "现金比例提高到 10%",
+            "核心仓位保持，不追加",
+            "卫星仓位缩减",
+            "提高现金比例",
             "等待均线方向明确再加仓",
         ]
     elif score >= -4:
@@ -406,8 +433,8 @@ def _evaluate_status(
         regime = "mild_bear"
         position = 45
         checklist = [
-            "核心仓位缩减至 50%",
-            "卫星仓位减至 10%，只留最强个股",
+            "缩减核心仓位",
+            "缩减卫星仓位，只留最强个股",
             "增加债券/黄金比例",
             "不要抄底，等 MA50 企稳",
         ]
@@ -417,10 +444,10 @@ def _evaluate_status(
         regime = "bear_trend"
         position = 30
         checklist = [
-            "核心仓位减至 35%",
+            "缩减核心仓位",
             "清仓卫星仓位",
-            "大幅增加债券（30%）和黄金（10%）",
-            "保留 15%+ 现金等待底部信号",
+            "大幅增加债券和黄金",
+            "保留现金等待底部信号",
             "底部信号: SPY 重新站上 MA200 + MA50 斜率转正",
         ]
 

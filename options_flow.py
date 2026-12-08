@@ -61,14 +61,14 @@ def get_options_analysis(symbol: str) -> dict:
     near_pcr = _calc_put_call_ratio(calls_near, puts_near)
     monthly_pcr = _calc_put_call_ratio(calls_monthly, puts_monthly) if calls_monthly is not None else None
 
-    # === 2. 最大痛点 ===
-    try:
-        max_pain = _calc_max_pain(calls_near, puts_near)
-    except Exception:
-        max_pain = None
-
-    # === 3. OI 集中区 ===
-    key_levels = _find_key_levels(calls_near, puts_near)
+    # 支付额和持仓集中位都需要完整的未平仓量。
+    max_pain, key_levels = None, []
+    if near_pcr and near_pcr["oi_levels_available"]:
+        try:
+            max_pain = _calc_max_pain(calls_near, puts_near)
+        except (KeyError, TypeError, ValueError):
+            pass
+        key_levels = _find_key_levels(calls_near, puts_near)
 
     # === 4. 异常成交量检测 ===
     unusual = _detect_unusual_activity(calls_near, puts_near, symbol)
@@ -118,21 +118,31 @@ def _find_monthly(expirations: list[str]) -> str | None:
     return None
 
 
+def _contract_total(chain: pd.DataFrame, column: str) -> int | None:
+    """A side total is unknown when any constituent count is unavailable."""
+    if column not in chain or chain.empty:
+        return None
+    values = pd.to_numeric(chain[column], errors="coerce")
+    if values.isna().any() or not np.isfinite(values).all() or values.lt(0).any():
+        return None
+    return int(values.sum())
+
+
 def _calc_put_call_ratio(calls_df: pd.DataFrame, puts_df: pd.DataFrame) -> dict | None:
-    """计算 Put/Call 比率（成交量和持仓量两个维度）"""
+    """计算 Put/Call 成交量与持仓比，区分缺失值和实际零成交。"""
     if calls_df is None or puts_df is None:
         return None
 
-    total_call_vol = calls_df["volume"].sum()
-    total_put_vol = puts_df["volume"].sum()
-    total_call_oi = calls_df["openInterest"].sum()
-    total_put_oi = puts_df["openInterest"].sum()
-
+    total_call_vol = _contract_total(calls_df, "volume")
+    total_put_vol = _contract_total(puts_df, "volume")
+    total_call_oi = _contract_total(calls_df, "openInterest")
+    total_put_oi = _contract_total(puts_df, "openInterest")
     return {
-        "volume_pcr": round(total_put_vol / total_call_vol, 3) if total_call_vol > 0 else None,
-        "oi_pcr": round(total_put_oi / total_call_oi, 3) if total_call_oi > 0 else None,
-        "total_call_volume": int(total_call_vol),
-        "total_put_volume": int(total_put_vol),
+        "volume_pcr": round(total_put_vol / total_call_vol, 3) if total_call_vol and total_put_vol is not None else None,
+        "oi_pcr": round(total_put_oi / total_call_oi, 3) if total_call_oi and total_put_oi is not None else None,
+        "oi_levels_available": total_call_oi is not None and total_put_oi is not None and total_call_oi + total_put_oi > 0,
+        "total_call_volume": total_call_vol,
+        "total_put_volume": total_put_vol,
     }
 
 
@@ -177,7 +187,7 @@ def _find_key_levels(calls_df: pd.DataFrame, puts_df: pd.DataFrame) -> list[dict
             "call_oi": int(row["openInterest"]),
             "put_oi": 0,
             "total_oi": int(row["openInterest"]),
-            "direction": "阻力位（大量 Call OI）",
+            "direction": "Call 未平仓量集中",
         })
     for _, row in puts_df.iterrows():
         # 查找是否已有这个 strike
@@ -185,14 +195,14 @@ def _find_key_levels(calls_df: pd.DataFrame, puts_df: pd.DataFrame) -> list[dict
         if existing:
             existing["put_oi"] = int(row["openInterest"])
             existing["total_oi"] += int(row["openInterest"])
-            existing["direction"] = "多空争夺区" if existing["call_oi"] > 0 and existing["put_oi"] > 0 else existing["direction"]
+            existing["direction"] = "Call 与 Put 均有未平仓量" if existing["call_oi"] > 0 and existing["put_oi"] > 0 else existing["direction"]
         else:
             all_strikes.append({
                 "strike": row["strike"],
                 "call_oi": 0,
                 "put_oi": int(row["openInterest"]),
                 "total_oi": int(row["openInterest"]),
-                "direction": "支撑位（大量 Put OI）",
+                "direction": "Put 未平仓量集中",
             })
 
     all_strikes.sort(key=lambda s: s["total_oi"], reverse=True)
@@ -200,39 +210,25 @@ def _find_key_levels(calls_df: pd.DataFrame, puts_df: pd.DataFrame) -> list[dict
 
 
 def _detect_unusual_activity(calls_df: pd.DataFrame, puts_df: pd.DataFrame, symbol: str) -> list[dict]:
-    """
-    检测异常期权大单：
-    - 成交量远超未平仓数（新建大量头寸）
-    - 单笔成交额巨大
-    """
+    """找出成交量超过 500 张且超过未平仓量三倍的合约。"""
     unusual = []
-
-    for _, row in calls_df.iterrows():
-        oi = row.get("openInterest", 0)
-        vol = row.get("volume", 0)
-        if oi > 0 and vol > oi * 3 and vol > 500:
-            premium = row["lastPrice"] * vol * 100
+    for kind, chain in (("CALL", calls_df), ("PUT", puts_df)):
+        for _, row in chain.iterrows():
+            oi, vol = row.get("openInterest"), row.get("volume")
+            if pd.isna(oi) or pd.isna(vol) or oi <= 0 or vol <= max(oi * 3, 500):
+                continue
+            last_price = row.get("lastPrice")
+            premium_label = "未知"
+            if pd.notna(last_price):
+                premium = last_price * vol * 100
+                premium_label = f"${premium/1e6:.1f}M" if premium > 1e6 else f"${premium/1e3:.0f}K"
             unusual.append({
-                "type": "CALL",
+                "type": kind,
                 "strike": float(row["strike"]),
                 "volume": int(vol),
                 "open_interest": int(oi),
-                "premium": f"${premium/1e6:.1f}M" if premium > 1e6 else f"${premium/1e3:.0f}K",
-                "signal": "🟢 大量新建看涨头寸",
-            })
-
-    for _, row in puts_df.iterrows():
-        oi = row.get("openInterest", 0)
-        vol = row.get("volume", 0)
-        if oi > 0 and vol > oi * 3 and vol > 500:
-            premium = row["lastPrice"] * vol * 100
-            unusual.append({
-                "type": "PUT",
-                "strike": float(row["strike"]),
-                "volume": int(vol),
-                "open_interest": int(oi),
-                "premium": f"${premium/1e6:.1f}M" if premium > 1e6 else f"${premium/1e3:.0f}K",
-                "signal": "🔴 大量新建看跌头寸（对冲或做空）",
+                "premium": premium_label,
+                "signal": "合约成交量超过未平仓量三倍",
             })
 
     unusual.sort(key=lambda u: abs(u["volume"]), reverse=True)
@@ -253,47 +249,33 @@ def _generate_options_signals(
     if near_pcr and near_pcr.get("volume_pcr") is not None:
         vpcr = near_pcr["volume_pcr"]
         if vpcr < 0.5:
-            signals.append({"name": f"P/C 成交量比 = {vpcr}（极度看涨，Call 成交量远大于 Put）", "type": "bullish", "weight": 3})
+            signals.append({"name": f"P/C 成交量比 = {vpcr}（Call 成交量超过 Put 两倍）", "type": "bullish", "weight": 3})
         elif vpcr < 0.7:
-            signals.append({"name": f"P/C 成交量比 = {vpcr}（偏看涨）", "type": "bullish", "weight": 2})
-        elif vpcr > 1.5:
-            signals.append({"name": f"P/C 成交量比 = {vpcr}（偏看空，Put 成交活跃）", "type": "bearish", "weight": 2})
+            signals.append({"name": f"P/C 成交量比 = {vpcr}（Call 成交量较高）", "type": "bullish", "weight": 2})
         elif vpcr > 2.0:
-            signals.append({"name": f"P/C 成交量比 = {vpcr}（极度看空）", "type": "bearish", "weight": 3})
+            signals.append({"name": f"P/C 成交量比 = {vpcr}（Put 成交量超过 Call 两倍）", "type": "bearish", "weight": 3})
+        elif vpcr > 1.5:
+            signals.append({"name": f"P/C 成交量比 = {vpcr}（Put 成交量较高）", "type": "bearish", "weight": 2})
 
     if near_pcr and near_pcr.get("oi_pcr") is not None:
         oipcr = near_pcr["oi_pcr"]
         if oipcr < 0.5:
-            signals.append({"name": f"P/C 持仓比 = {oipcr}（市场持仓偏多）", "type": "bullish", "weight": 1})
+            signals.append({"name": f"P/C 持仓比 = {oipcr}（Call 未平仓量较高）", "type": "bullish", "weight": 1})
 
-    # 最大痛点（带有效性过滤）
     if max_pain is not None:
         if current_price and abs(max_pain - current_price) / current_price > 0.15:
-            # 差距 >15%，无参考价值，但记录在案
-            pass  # 信号不添加，报告中也不展示
+            signals.append({"name": "最大痛点距现价超过 15%", "type": "neutral", "weight": 0})
         else:
-            signals.append({"name": f"最大痛点 = ${max_pain:.0f}（期权到期日有引力）", "type": "neutral", "weight": 0})
+            signals.append({"name": f"最小到期支付额对应行权价 ${max_pain:.0f}", "type": "neutral", "weight": 0})
 
-    if max_pain is None and current_price:
-        signals.append({"name": "最大痛点距现价过远（>15%），已自动隐藏", "type": "neutral", "weight": 0})
-
-    # 异常大单
-    bull_unusual = [u for u in unusual if u["type"] == "CALL"]
-    bear_unusual = [u for u in unusual if u["type"] == "PUT"]
-
-    if bull_unusual:
-        largest = bull_unusual[0]
-        signals.append({
-            "name": f"期权异动: CALL ${largest['strike']:.0f} 成交{largest['volume']}张 涉资{largest['premium']}",
-            "type": "bullish", "weight": 3
-        })
-
-    if bear_unusual:
-        largest = bear_unusual[0]
-        signals.append({
-            "name": f"期权异动: PUT ${largest['strike']:.0f} 成交{largest['volume']}张 涉资{largest['premium']}",
-            "type": "bearish", "weight": 3
-        })
+    # 合约的聚合成交量无法识别主动买卖方及开平仓。
+    for kind in ("CALL", "PUT"):
+        largest = next((item for item in unusual if item["type"] == kind), None)
+        if largest:
+            signals.append({
+                "name": f"期权成交活跃 · {kind} ${largest['strike']:.0f} 成交 {largest['volume']} 张",
+                "type": "neutral", "weight": 0,
+            })
 
     if not signals:
         signals.append({"name": "期权市场无明显异常", "type": "neutral", "weight": 0})
