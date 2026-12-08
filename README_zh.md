@@ -8,7 +8,7 @@
 
 面向 **美股 / A股 / 港股** 三大市场的规则分析引擎。汇总技术面、基本面、历史估值、新闻、期权、大盘对标和关键价位信号生成评分；数据检查、行业轮动和大盘状态报告提供辅助信息与核验提示。
 
-**无需 API Key,无需数据库,开箱即用** —— 基于 Python 3.10+ 与 yfinance + akshare。
+个股报告基于 Python 3.10+、yfinance 和 akshare，无需 API Key。前向观察和个人决策对照按需使用本地 SQLite。
 
 评分是规则汇总，不是校准后的概率或经验证的收益预测。数据检查范围与方法限制见[数据质量说明](AUDIT.md)。
 
@@ -88,6 +88,8 @@ flowchart LR
     CHECK -->|跳过该标的并说明原因| OUT
     EXTRAS["行业轮动与大盘状态"] --> EXTRAOUT["独立市场报告"]
     WL["自选股和 SPY 复权行情"] --> DOWNS["evaluation/watchlist_stress.py"] --> MATRIX["同跌日期与逐股收益"]
+    POS["持仓市值与历史行情变动"] --> RISK["portfolio_scenarios.py 的逐笔人民币贡献"]
+    OUT --> PAIR["decision_pair.py 对照原计划与读报告后的决定"]
 ```
 
 ## 评分模型
@@ -133,6 +135,13 @@ flowchart LR
 ```sh
 python -m evaluation.observe_cohort --directory "$HOME/equity-observations"
 ```
+
+## 用实际持仓和决定检验工具
+
+把同一天的持仓人民币市值与一个历史情景的逐只涨跌幅交给 `python -m evaluation.portfolio_scenarios /path/to/scenarios.json`。每笔持仓都有独立编号，同一上市证券可跨账户合并解读。输出包含已覆盖盈亏、占券商证券小计的比例、缺行情的金额和对账尾差。只有现金、证券和净值均核齐时才输出全账户情景收益。各情景固定汇率和现金价值。[输入字段与计算](evaluation/portfolio_scenarios.py) · [可运行的虚构示例](tests/test_portfolio_scenarios.py)
+
+运行 `python -m evaluation.decision_pair --help` 查看美股个人决策对照命令。阅读报告前登记原计划、起始仓位、交易窗口和费用，读后在入场前登记决定；维持原计划也保留。两条路径按相同开盘、收盘和交易费率估值。结果表示仓位决定在这些假设下带来的收益差，实际成交、股息、税费、现金利息及滑点需另核。账本请放在仓库外的个人目录。[命令与时间规则](evaluation/decision_pair.py) · [对照与迟录测试](tests/test_decision_pair.py)
+
 
 ## 行业轮动算法
 

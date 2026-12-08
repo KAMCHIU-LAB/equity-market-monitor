@@ -8,7 +8,7 @@
 
 Rule-based analysis engine for **US / A-share / HK equity markets**. Combines technical, fundamental, valuation, news, options, market comparison, and key-level signals into a score. Data checks, sector rotation, and market regime reports add context and review prompts.
 
-**No API keys. No database. Zero config** — Python 3.10+ with yfinance + akshare.
+Stock reports run on Python 3.10+ with yfinance and akshare. The optional forward and personal decision journals use local SQLite.
 
 Scores are heuristic summaries, not calibrated probabilities or validated return forecasts. See [data quality and method limitations](AUDIT.en.md).
 
@@ -88,6 +88,8 @@ flowchart LR
     CHECK -->|Skipped symbol and reason| OUT
     EXTRAS["Sector rotation and market regime"] --> EXTRAOUT["Separate market reports"]
     WL["Watchlist and SPY adjusted prices"] --> DOWNS["evaluation/watchlist_stress.py"] --> MATRIX["Event dates and stock returns"]
+    POS["Holding values and historical returns"] --> RISK["portfolio_scenarios.py reports contributions in RMB"]
+    OUT --> PAIR["decision_pair.py compares original and post-report plans"]
 ```
 
 ## Scoring Model
@@ -133,6 +135,13 @@ To collect the fixed six-stock US cohort, run the following from the project roo
 ```sh
 python -m evaluation.observe_cohort --directory "$HOME/equity-observations"
 ```
+
+## Evaluate holdings and personal decisions
+
+Run `python -m evaluation.portfolio_scenarios /path/to/scenarios.json` with RMB market values from one snapshot and dated fractional returns for each listing. Separate lot IDs retain cross-account holdings. The output shows covered P&L, its share of the broker securities total, missing exposure and the reconciliation difference. Whole-account scenario returns require complete marks, cash and reconciled NAV. FX and cash values stay fixed in each scenario. [Input fields and calculation](evaluation/portfolio_scenarios.py) · [Runnable synthetic example](tests/test_portfolio_scenarios.py)
+
+Run `python -m evaluation.decision_pair --help` for the US personal decision ledger. Register starting exposure, intended exposure, dates and fees before reading the report. Record the subsequent decision before entry, including unchanged decisions. Both paths use the same open, close and fee rate. Their modeled return difference excludes execution differences, dividends, taxes, cash interest and slippage. Keep the ledger in a private directory outside the repository. [Commands and timing](evaluation/decision_pair.py) · [Paired outcomes and timing tests](tests/test_decision_pair.py)
+
 
 ## Sector Rotation Algorithm
 
