@@ -59,7 +59,7 @@ python main.py --all                   # 一键全量分析
 
 `--local` 读取 `.cache/<symbol>.csv`，缺少文件时生成合成样例。这两种模式均跳过外部个股数据。`data_mode` 区分行情接口 `provider`、本地 CSV `local_csv` 和合成样例 `synthetic`。缺少来源标记的旧文件也归为 `local_csv`，需要单独核实来源及复权口径。`--sector`、`--market-status`、`--all` 需要联网，单独运行。
 
-个股 JSON 按标的返回结果。发布当前分数需要有效且足够新的日线，以及至少 60 条可用观测。数据无效或历史不足时，该标的返回 `score_status=invalid_data` 或 `insufficient_history` 及原因，并省略 `score`。完成评分的标的标记为 `score_status=descriptive`，可据 `bar_date`、`observed_at` 和逐票 `signal_votes` 核对日期与方向权重。同一批次的其他标的仍可出结果。比较分数前先看[方向分档](#评分与标签映射)和 [`score_evidence`](analyzer.py)。
+个股 JSON 按标的返回结果。发布当前分数需要有效且足够新的日线，以及至少 60 条可用观测。行情无效、历史不足或确认全天停牌时，分别返回 `score_status=invalid_data`、`insufficient_history` 或 `suspended`，并省略 `score`。完成评分的标的标记为 `score_status=descriptive`，可据 `bar_date`、`observed_at` 和逐票 `signal_votes` 核对日期与方向权重。同一批次的其他标的仍可出结果。比较分数前先看[方向分档](#评分与标签映射)和 [`score_evidence`](analyzer.py)。
 
 默认的 `watchlist.json`、`watchlist.txt` 和 `.cache/` 已被 gitignore 排除。自定义名称的自选股文件及导出报告不会自动排除；提交或分享前应检查是否包含私人持仓。
 
@@ -108,6 +108,32 @@ flowchart LR
 
 ## 评分模型
 
+### 个股方向分可以信到什么程度？
+
+在报告里查看 `evidence_robustness`，可以看到逐票移除、去掉整个投票维度、或合并去掉依赖同一已标注输入的票后，20 个交易日的方向分档是否改变。例如，技术指标和相对强弱可以共用个股日线，两条估值规则也可能共用同一项滚动市盈率。每次移除都保留当日的趋势条件，另列仅取消趋势封顶的结果。报告同时列出未标注来源的票数、输入覆盖和质量告警。「所测档位不变」只覆盖这些演算。实时报告的上涨概率字段 `forecast_probability` 保持空值。
+
+在四只训练股的 7,941 个样本上，三个分档估出的上涨概率落在 50.1% 到 51.4% 之间。把这些数值固定后，换另外六只美股，分别在两个较晚时段检验。下表为概率与实际结果的平均平方误差（Brier），数值越低越好。
+
+| 验证时段 | 可比较的股票日 | 评分分档预测 | 固定用训练期上涨率 | 用该股最近 252 个已到期结果的上涨率 |
+|---|---:|---:|---:|---:|
+| 2021–2023 | 4,377 | 0.24919 | 0.24929 | 0.26003 |
+| 2024 至 2026-12-04 | 4,287 | 0.24882 | 0.24908 | 0.25755 |
+
+四项误差改善的配对 95% 区间全部包含零。较近时段内，60 分及以上的实际上涨比例为 57.08%，低于 40 分的反而是 60.44%。这项历史检验覆盖存续美国大盘股的技术面与关键价位，相邻股票日的 20 日结果会重叠。[检验方案](evaluation/probability_validation_protocol.md) · [各档计数、误差与区间](evaluation/probability_validation_result.json)
+
+在项目根目录运行下列命令，可用随仓库发布的方向分、涨跌标记与历史计数，离线复算训练概率、误差和日期区块置信区间。每次比较使用完全相同的股票和日期。添加 `--block-sensitivity` 可查看更换区块长度后的区间。区块改为 10、40 或 80 个交易日时，两段对固定训练期上涨率的改善区间仍都包含零。
+
+```sh
+python -m evaluation.verify_probability_result
+```
+
+从原始价格重跑时，需要完整 Git 克隆及 11 份与公示哈希一致的行情归档。下面的历史版本包含冻结评分源码。之前的四股迁移检验也可在该历史工作树内运行 `python -m evaluation.score_transfer --raw /path/to/quote-archive`。
+
+```sh
+git worktree add --detach ../equity-score-frozen 7e08b0a
+python -m evaluation.probability_validation --raw /path/to/quote-archive --scorer-root ../equity-score-frozen
+```
+
 ### 综合评分
 
 `direction-v2` 描述现有数据触发的规则偏向。技术面、基本面、历史估值、新闻、期权、市场背景和关键价位均可提供信号。沪深港股的新闻和期权目前不贡献方向信号。离线模式评估技术面和关键价位。[评分实现](analyzer.py)
@@ -149,6 +175,8 @@ flowchart LR
 ```sh
 python -m evaluation.observe_cohort --directory "$HOME/equity-observations"
 ```
+
+该命令可建立独立的本地观察账本。已登记的前向试验仅采纳原始冻结采集器及账本中符合条件的记录。[前向审核条件](evaluation/forward_review_protocol.md)
 
 ## 用实际持仓和决定检验工具
 

@@ -312,6 +312,11 @@ def analyze_symbol(symbol: str, verbose: bool = True, use_local: bool = False, *
     if skip_options:
         coverage["期权资金"] = "not_requested"
     analysis["score_evidence"]["field_coverage"] = coverage
+    analysis["evidence_robustness"]["scope"] = {
+        "data_mode": data_mode,
+        "data_quality_status": quality_report.as_dict()["status"],
+        "field_coverage": coverage,
+    }
 
     return analysis
 
@@ -384,6 +389,7 @@ def _to_json(results: dict) -> dict:
             "score_status": a["score_status"],
             "score_evidence": a["score_evidence"],
             **({"score_sensitivity": a["score_sensitivity"]} if "score_sensitivity" in a else {}),
+            **({"evidence_robustness": a["evidence_robustness"]} if "evidence_robustness" in a else {}),
             "fundamentals": {key: fundamental[key] for key in (
                 "report_period", "growth_basis", "ttm", "roe_basis", "valuation", "growth",
                 "profitability", "analyst", "report_notes") if key in fundamental},

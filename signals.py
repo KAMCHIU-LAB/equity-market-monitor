@@ -8,7 +8,7 @@
 import numpy as np
 import pandas as pd
 from scipy.signal import argrelextrema
-from indicators import compare_indicator
+from indicators import STOCK_DAILY_BARS_SOURCE, compare_indicator
 from config import DIVERGENCE_LOOKBACK, DIVERGENCE_MIN_DIST
 
 
@@ -407,4 +407,7 @@ def detect_all_signals(df: pd.DataFrame) -> list[dict]:
             "weight": int(row.get("pattern_weight", 1)),
         })
 
+    for signal in all_signals:
+        if signal["type"] in ("bullish", "bearish"):
+            signal["source_group"] = STOCK_DAILY_BARS_SOURCE
     return all_signals

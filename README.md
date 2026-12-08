@@ -59,7 +59,7 @@ python main.py --all                   # full analysis pipeline
 
 `--local` reads `.cache/<symbol>.csv` or generates a synthetic sample if the file is absent. Both run without external per-stock inputs. Check `data_mode` in the output to distinguish provider data (`provider`), a local CSV (`local_csv`), and synthetic data (`synthetic`). The `local_csv` label also covers older files with no origin marker. Verify their source and adjustment convention before use. Use `--sector`, `--market-status` and `--all` with network access and without `--local`.
 
-For per-stock JSON, inspect each symbol separately. A current score requires valid, sufficiently recent daily bars and at least 60 usable observations. The symbol reports `score_status=invalid_data` or `insufficient_history` and omits `score` when either check fails. A scored symbol reports `score_status=descriptive`. Use `bar_date`, `observed_at` and the individual `signal_votes` to check when it was observed and how the directional weights add up. Other symbols in the batch can still produce results. Read the [score bands](#score-to-label-mapping) and [`score_evidence`](analyzer.py) before comparing numbers.
+For per-stock JSON, inspect each symbol separately. A current score requires valid, sufficiently recent daily bars and at least 60 usable observations. Invalid bars, too little history or a confirmed full-day suspension produce `score_status=invalid_data`, `insufficient_history` or `suspended` respectively, with the score omitted. A scored symbol reports `score_status=descriptive`. Use `bar_date`, `observed_at` and the individual `signal_votes` to check when it was observed and how the directional weights add up. Other symbols in the batch can still produce results. Read the [score bands](#score-to-label-mapping) and [`score_evidence`](analyzer.py) before comparing numbers.
 
 The default `watchlist.json`, `watchlist.txt`, and `.cache/` are gitignored. Custom watchlist filenames and exported reports are not automatically ignored; keep private holdings out of commits and shared output.
 
@@ -108,6 +108,32 @@ flowchart LR
 
 ## Scoring Model
 
+### How much can you trust a stock score?
+
+Use `evidence_robustness` to see whether today's 20-session direction band survives removing one vote, all votes in a dimension, or votes sharing a tagged input. Examples include the stock's daily bars used by technical and relative-strength rules and trailing P/E used by two valuation rules. Each omission keeps the observed trend condition fixed. A separate case removes only the trend cap. The report lists untagged votes, input coverage and data quality. “Unchanged in tested cases” covers these checks only. The live `forecast_probability` field stays null.
+
+In a four-stock training sample with 7,941 observations, the three fitted probabilities fell between 50.1% and 51.4%. We applied them unchanged to the same six different US stocks in two later windows. Brier loss measures the squared error of the assigned probability; lower values are better.
+
+| Test period | Evaluable stock-dates | Score-band forecast | Fixed training up rate | Stock's trailing up rate |
+|---|---:|---:|---:|---:|
+| 2021–2023 | 4,377 | 0.24919 | 0.24929 | 0.26003 |
+| 2024 through Dec 4, 2026 | 4,287 | 0.24882 | 0.24908 | 0.25755 |
+
+All four paired 95% intervals for the improvement include zero. In the later period the observed up frequency was 57.08% at scores of 60 or higher and 60.44% below 40. This retrospective test covers technical and price-level inputs on surviving US large caps. Each stock-date can overlap neighboring 20-session outcomes. [Protocol](evaluation/probability_validation_protocol.md) · [Sample counts, losses and intervals](evaluation/probability_validation_result.json)
+
+Check the fitted values, losses and date-block intervals offline with the bundled scores, outcome signs and rolling counts. Each comparison uses identical stock-dates. For block-length sensitivity, add `--block-sensitivity`. At 10, 40 and 80 sessions the paired intervals against the fixed training rate still include zero in both periods.
+
+```sh
+python -m evaluation.verify_probability_result
+```
+
+To regenerate the study from prices, use a full Git clone, the 11 quote archives matching the published hashes, and the historical scorer. The earlier transfer study can also run from that frozen worktree with `python -m evaluation.score_transfer --raw /path/to/quote-archive`.
+
+```sh
+git worktree add --detach ../equity-score-frozen 7e08b0a
+python -m evaluation.probability_validation --raw /path/to/quote-archive --scorer-root ../equity-score-frozen
+```
+
 ### Composite Score
 
 `direction-v2` summarizes the direction of the rules triggered by the available data. Technical indicators, fundamentals, historical valuation, news, options, market context and price levels can supply signals. A-share and Hong Kong news and options currently supply no directional signals. Offline mode evaluates technical and price-level inputs. [Scoring engine](analyzer.py)
@@ -149,6 +175,8 @@ To collect the fixed six-stock US cohort, run the following from the project roo
 ```sh
 python -m evaluation.observe_cohort --directory "$HOME/equity-observations"
 ```
+
+This command opens an independent local observation journal. The registered trial accepts records from its original pinned collector and journal. [Forward review criteria](evaluation/forward_review_protocol.md)
 
 ## Evaluate holdings and personal decisions
 

@@ -8,6 +8,9 @@ import pandas as pd
 from config import THRESHOLDS
 from indicators import compare_indicator
 
+_TREND_CAP_DIRECTION = "强势下跌"
+_TREND_CAP_SCORE = 45
+
 
 def calculate_composite_score(all_signals: list[dict]) -> dict:
     """
@@ -40,7 +43,7 @@ def _raw_direction_score(net_weight):
 
 
 def _apply_trend_cap(raw_score, direction):
-    return min(raw_score, 45) if direction == "强势下跌" else raw_score
+    return min(raw_score, _TREND_CAP_SCORE) if direction == _TREND_CAP_DIRECTION else raw_score
 
 
 def directional_votes(all_signals):
@@ -59,10 +62,12 @@ def _score_sensitivity(all_signals, net_weight, score, direction, display_band):
     votes = directional_votes(all_signals)
     protocol_band = _protocol_20d_band(score)
     changes = []
+    scores = [score]
     for vote_index, vote in enumerate(votes, start=1):
         signed_weight = vote["weight"] if vote["type"] == "bullish" else -vote["weight"]
         raw_without_vote = _raw_direction_score(net_weight - signed_weight)
         score_without_vote = _apply_trend_cap(raw_without_vote, direction)
+        scores.append(score_without_vote)
         new_display_band = get_recommendation(score_without_vote)[0]
         new_protocol_band = _protocol_20d_band(score_without_vote)
         if (new_display_band, new_protocol_band) == (display_band, protocol_band):
@@ -80,9 +85,85 @@ def _score_sensitivity(all_signals, net_weight, score, direction, display_band):
         "method": "leave_one_vote_out",
         "interpretation": "sensitivity_not_win_probability",
         "votes_tested": len(votes),
+        "fixed_cap_score_range": [min(scores), max(scores)],
         "display_band": display_band,
         "protocol_20d_band": protocol_band,
         "changes": changes,
+    }
+
+
+def _evidence_robustness(all_signals, net_weight, raw_score, score, direction, strong_conflict, sensitivity):
+    """Remove one group at a time and keep the original trend rule for every case."""
+    votes = directional_votes(all_signals)
+    by_dimension = {}
+    by_source = {}
+    unannotated = 0
+    for index, vote in enumerate(votes, start=1):
+        signed_weight = vote["weight"] if vote["type"] == "bullish" else -vote["weight"]
+        by_dimension.setdefault(vote["dimension"], []).append((index, signed_weight))
+        if vote.get("source_group"):
+            by_source.setdefault(vote["source_group"], []).append((index, signed_weight))
+        else:
+            unannotated += 1
+
+    band = _protocol_20d_band(score)
+    scores = list(sensitivity["fixed_cap_score_range"])
+    single_flips = [case["vote_index"] for case in sensitivity["changes"] if case["protocol_20d_band"] != band]
+    tests = {}
+    for axis, groups in (("source_groups", by_source), ("dimensions", by_dimension)):
+        cases = []
+        for name, members in groups.items():
+            if axis == "source_groups" and len(members) < 2:
+                continue
+            remaining_weight = net_weight - sum(weight for _, weight in members)
+            recomputed_raw = _raw_direction_score(remaining_weight)
+            recomputed = _apply_trend_cap(recomputed_raw, direction)
+            scores.append(recomputed)
+            cases.append({
+                "name": name,
+                "vote_indices": [index for index, _ in members],
+                "raw_score": recomputed_raw,
+                "score": recomputed,
+                "trend_capped": recomputed < recomputed_raw,
+                "protocol_20d_band": _protocol_20d_band(recomputed),
+            })
+        max_shift = max((abs(case["score"] - score) for case in cases), default=0)
+        tests[axis] = {
+            "cases": cases,
+            "dominant": [case["name"] for case in cases if max_shift and abs(case["score"] - score) == max_shift],
+        }
+
+    uncapped_band = _protocol_20d_band(raw_score)
+    cap_changes_band = uncapped_band != band
+    groups_change_band = any(case["protocol_20d_band"] != band
+                             for axis in tests.values() for case in axis["cases"])
+    if not votes:
+        status = "no_votes"
+    elif single_flips or groups_change_band or cap_changes_band:
+        status = "band_sensitive"
+    else:
+        status = "unchanged_in_tested_cases"
+    return {
+        "status": status,
+        "forecast_probability": None,
+        "forecast_status": "unvalidated",
+        "protocol_20d_band": band,
+        "directional_votes": len(votes),
+        "unannotated_votes": unannotated,
+        "single_vote_band_changes": single_flips,
+        "opposing_votes": len({vote["type"] for vote in votes}) > 1,
+        "strong_conflict": strong_conflict,
+        "fixed_cap_score_range": [min(scores), max(scores)],
+        "trend_cap": {
+            "condition": _TREND_CAP_DIRECTION,
+            "limit": _TREND_CAP_SCORE,
+            "applies": direction == _TREND_CAP_DIRECTION,
+            "binding": score < raw_score,
+            "uncapped_score": raw_score,
+            "uncapped_protocol_20d_band": uncapped_band,
+            "removal_changes_band": cap_changes_band,
+        },
+        **tests,
     }
 
 
@@ -192,7 +273,7 @@ def analyze_trend(df: pd.DataFrame) -> dict:
         direction = "震荡偏多"
         strength = "中"
     elif downs >= 3:
-        direction = "强势下跌"
+        direction = _TREND_CAP_DIRECTION
         strength = "强"
     elif downs >= 2:
         direction = "震荡偏空"
@@ -253,8 +334,10 @@ def full_analysis(
         "raw_score": raw_score,
         "trend_capped": trend_capped,
     }
-    sensitivity = _score_sensitivity(all_signals, evidence["bullish_weight"] - evidence["bearish_weight"],
-                                     score, trend["direction"], recommendation[0])
+    net_weight = evidence["bullish_weight"] - evidence["bearish_weight"]
+    sensitivity = _score_sensitivity(all_signals, net_weight, score, trend["direction"], recommendation[0])
+    robustness = _evidence_robustness(all_signals, net_weight, raw_score, score,
+                                      trend["direction"], evidence["strong_conflict"], sensitivity)
 
     # === 关键指标快照 ===
     row = df.iloc[-1]
@@ -290,6 +373,7 @@ def full_analysis(
         "score": score,
         "score_evidence": evidence,
         "score_sensitivity": sensitivity,
+        "evidence_robustness": robustness,
         "raw_score": raw_score,
         "conflict_adjusted": False,
         "trend_capped": trend_capped,

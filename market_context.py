@@ -8,7 +8,7 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 from config import PERIOD, INTERVAL
-from indicators import compare_indicator
+from indicators import STOCK_DAILY_BARS_SOURCE, compare_indicator
 
 
 # 基准 ETF（始终拉取）
@@ -196,13 +196,17 @@ def _generate_context_signals(benchmarks: dict, relative_strength: dict, regime:
     if "vs_SPY_20d" in relative_strength:
         excess = relative_strength["vs_SPY_20d"]["excess_return"]
         if excess > 10:
-            signals.append({"name": f"20日跑赢标普 {excess:g} 个百分点（显著强势）", "type": "bullish", "weight": 2})
+            signals.append({"name": f"20日跑赢标普 {excess:g} 个百分点（显著强势）",
+                            "source_group": STOCK_DAILY_BARS_SOURCE, "type": "bullish", "weight": 2})
         elif excess > 3:
-            signals.append({"name": f"20日跑赢标普 {excess:g} 个百分点（相对强势）", "type": "bullish", "weight": 1})
+            signals.append({"name": f"20日跑赢标普 {excess:g} 个百分点（相对强势）",
+                            "source_group": STOCK_DAILY_BARS_SOURCE, "type": "bullish", "weight": 1})
         elif excess < -10:
-            signals.append({"name": f"20日跑输标普 {-excess:g} 个百分点（显著弱势）", "type": "bearish", "weight": 2})
+            signals.append({"name": f"20日跑输标普 {-excess:g} 个百分点（显著弱势）",
+                            "source_group": STOCK_DAILY_BARS_SOURCE, "type": "bearish", "weight": 2})
         elif excess < -3:
-            signals.append({"name": f"20日跑输标普 {-excess:g} 个百分点（相对弱势）", "type": "bearish", "weight": 1})
+            signals.append({"name": f"20日跑输标普 {-excess:g} 个百分点（相对弱势）",
+                            "source_group": STOCK_DAILY_BARS_SOURCE, "type": "bearish", "weight": 1})
 
     return signals
 

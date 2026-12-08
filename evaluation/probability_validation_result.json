@@ -1,0 +1,708 @@
+{
+  "bootstrap": {
+    "date_block_sessions": 20,
+    "draws": 2000,
+    "policy": "Circular paired date blocks on each holdout's full SPY session axis",
+    "seed": 8311
+  },
+  "evaluator_sha256": "c3de61b83b512050bdd1eb3a13655963bb08354962fa1129eaea76de382a26f2",
+  "holdouts": {
+    "2021\u201323": {
+      "bands": {
+        "40\u201359": {
+          "eligible_n": 2141,
+          "observed_up_share": 0.5432041102288651,
+          "paired_n": 2141,
+          "probability": 0.5009588392744425
+        },
+        "<40": {
+          "eligible_n": 1672,
+          "observed_up_share": 0.5699760765550239,
+          "paired_n": 1672,
+          "probability": 0.5139579858001883
+        },
+        ">=60": {
+          "eligible_n": 564,
+          "observed_up_share": 0.5709219858156028,
+          "paired_n": 564,
+          "probability": 0.505794090110215
+        }
+      },
+      "brier": {
+        "calibrated": 0.24918655918544522,
+        "constant_training": {
+          "gain": 0.00010343290208762871,
+          "loss": 0.24928999208753286,
+          "paired_95_interval": [
+            -0.00028490963763198234,
+            0.0004699281512899465
+          ]
+        },
+        "trailing_same_stock": {
+          "gain": 0.010841786637013774,
+          "loss": 0.260028345822459,
+          "paired_95_interval": [
+            -0.0019417547499936373,
+            0.024185408987784106
+          ]
+        }
+      },
+      "by_symbol": {
+        "AAPL": {
+          "dispositions": {
+            "eligible": 732,
+            "flat_outcome": 1,
+            "missing_prices": 0,
+            "quality_rejected": 0,
+            "right_censored": 20,
+            "spin_off": 0
+          },
+          "outcome_coverage": 0.9721115537848606,
+          "paired": 732,
+          "paired_coverage": 0.9721115537848606,
+          "paired_coverage_of_eligible": 1.0,
+          "scored": 753,
+          "scored_outcomes_without_trailing": 0,
+          "stock_dates": 753
+        },
+        "CVX": {
+          "dispositions": {
+            "eligible": 733,
+            "flat_outcome": 0,
+            "missing_prices": 0,
+            "quality_rejected": 0,
+            "right_censored": 20,
+            "spin_off": 0
+          },
+          "outcome_coverage": 0.9734395750332006,
+          "paired": 733,
+          "paired_coverage": 0.9734395750332006,
+          "paired_coverage_of_eligible": 1.0,
+          "scored": 753,
+          "scored_outcomes_without_trailing": 0,
+          "stock_dates": 753
+        },
+        "JNJ": {
+          "dispositions": {
+            "eligible": 713,
+            "flat_outcome": 1,
+            "missing_prices": 0,
+            "quality_rejected": 0,
+            "right_censored": 20,
+            "spin_off": 19
+          },
+          "outcome_coverage": 0.9468791500664011,
+          "paired": 713,
+          "paired_coverage": 0.9468791500664011,
+          "paired_coverage_of_eligible": 1.0,
+          "scored": 753,
+          "scored_outcomes_without_trailing": 0,
+          "stock_dates": 753
+        },
+        "MSFT": {
+          "dispositions": {
+            "eligible": 733,
+            "flat_outcome": 0,
+            "missing_prices": 0,
+            "quality_rejected": 0,
+            "right_censored": 20,
+            "spin_off": 0
+          },
+          "outcome_coverage": 0.9734395750332006,
+          "paired": 733,
+          "paired_coverage": 0.9734395750332006,
+          "paired_coverage_of_eligible": 1.0,
+          "scored": 753,
+          "scored_outcomes_without_trailing": 0,
+          "stock_dates": 753
+        },
+        "PG": {
+          "dispositions": {
+            "eligible": 733,
+            "flat_outcome": 0,
+            "missing_prices": 0,
+            "quality_rejected": 0,
+            "right_censored": 20,
+            "spin_off": 0
+          },
+          "outcome_coverage": 0.9734395750332006,
+          "paired": 733,
+          "paired_coverage": 0.9734395750332006,
+          "paired_coverage_of_eligible": 1.0,
+          "scored": 753,
+          "scored_outcomes_without_trailing": 0,
+          "stock_dates": 753
+        },
+        "XOM": {
+          "dispositions": {
+            "eligible": 733,
+            "flat_outcome": 0,
+            "missing_prices": 0,
+            "quality_rejected": 0,
+            "right_censored": 20,
+            "spin_off": 0
+          },
+          "outcome_coverage": 0.9734395750332006,
+          "paired": 733,
+          "paired_coverage": 0.9734395750332006,
+          "paired_coverage_of_eligible": 1.0,
+          "scored": 753,
+          "scored_outcomes_without_trailing": 0,
+          "stock_dates": 753
+        }
+      },
+      "counts": {
+        "dispositions": {
+          "eligible": 4377,
+          "flat_outcome": 2,
+          "missing_prices": 0,
+          "quality_rejected": 0,
+          "right_censored": 120,
+          "spin_off": 19
+        },
+        "outcome_coverage": 0.9687915006640107,
+        "paired": 4377,
+        "paired_coverage": 0.9687915006640107,
+        "paired_coverage_of_eligible": 1.0,
+        "scored": 4518,
+        "scored_outcomes_without_trailing": 0,
+        "stock_dates": 4518
+      },
+      "paired_dates": 733,
+      "sessions": 753
+    },
+    "2024\u201326": {
+      "bands": {
+        "40\u201359": {
+          "eligible_n": 2162,
+          "observed_up_share": 0.5494912118408881,
+          "paired_n": 2162,
+          "probability": 0.5009588392744425
+        },
+        "<40": {
+          "eligible_n": 1638,
+          "observed_up_share": 0.6043956043956044,
+          "paired_n": 1638,
+          "probability": 0.5139579858001883
+        },
+        ">=60": {
+          "eligible_n": 487,
+          "observed_up_share": 0.5708418891170431,
+          "paired_n": 487,
+          "probability": 0.505794090110215
+        }
+      },
+      "brier": {
+        "calibrated": 0.248824083503821,
+        "constant_training": {
+          "gain": 0.0002557725889396049,
+          "loss": 0.24907985609276057,
+          "paired_95_interval": [
+            -7.515588420461501e-05,
+            0.0005903680792945308
+          ]
+        },
+        "trailing_same_stock": {
+          "gain": 0.008728291436254303,
+          "loss": 0.25755237494007527,
+          "paired_95_interval": [
+            -0.0006772246086929998,
+            0.018210037609845138
+          ]
+        }
+      },
+      "by_symbol": {
+        "AAPL": {
+          "dispositions": {
+            "eligible": 715,
+            "flat_outcome": 0,
+            "missing_prices": 0,
+            "quality_rejected": 0,
+            "right_censored": 20,
+            "spin_off": 0
+          },
+          "outcome_coverage": 0.9727891156462585,
+          "paired": 715,
+          "paired_coverage": 0.9727891156462585,
+          "paired_coverage_of_eligible": 1.0,
+          "scored": 735,
+          "scored_outcomes_without_trailing": 0,
+          "stock_dates": 735
+        },
+        "CVX": {
+          "dispositions": {
+            "eligible": 714,
+            "flat_outcome": 1,
+            "missing_prices": 0,
+            "quality_rejected": 0,
+            "right_censored": 20,
+            "spin_off": 0
+          },
+          "outcome_coverage": 0.9714285714285714,
+          "paired": 714,
+          "paired_coverage": 0.9714285714285714,
+          "paired_coverage_of_eligible": 1.0,
+          "scored": 735,
+          "scored_outcomes_without_trailing": 0,
+          "stock_dates": 735
+        },
+        "JNJ": {
+          "dispositions": {
+            "eligible": 715,
+            "flat_outcome": 0,
+            "missing_prices": 0,
+            "quality_rejected": 0,
+            "right_censored": 20,
+            "spin_off": 0
+          },
+          "outcome_coverage": 0.9727891156462585,
+          "paired": 715,
+          "paired_coverage": 0.9727891156462585,
+          "paired_coverage_of_eligible": 1.0,
+          "scored": 735,
+          "scored_outcomes_without_trailing": 0,
+          "stock_dates": 735
+        },
+        "MSFT": {
+          "dispositions": {
+            "eligible": 715,
+            "flat_outcome": 0,
+            "missing_prices": 0,
+            "quality_rejected": 0,
+            "right_censored": 20,
+            "spin_off": 0
+          },
+          "outcome_coverage": 0.9727891156462585,
+          "paired": 715,
+          "paired_coverage": 0.9727891156462585,
+          "paired_coverage_of_eligible": 1.0,
+          "scored": 735,
+          "scored_outcomes_without_trailing": 0,
+          "stock_dates": 735
+        },
+        "PG": {
+          "dispositions": {
+            "eligible": 713,
+            "flat_outcome": 2,
+            "missing_prices": 0,
+            "quality_rejected": 0,
+            "right_censored": 20,
+            "spin_off": 0
+          },
+          "outcome_coverage": 0.9700680272108844,
+          "paired": 713,
+          "paired_coverage": 0.9700680272108844,
+          "paired_coverage_of_eligible": 1.0,
+          "scored": 735,
+          "scored_outcomes_without_trailing": 0,
+          "stock_dates": 735
+        },
+        "XOM": {
+          "dispositions": {
+            "eligible": 715,
+            "flat_outcome": 0,
+            "missing_prices": 0,
+            "quality_rejected": 0,
+            "right_censored": 20,
+            "spin_off": 0
+          },
+          "outcome_coverage": 0.9727891156462585,
+          "paired": 715,
+          "paired_coverage": 0.9727891156462585,
+          "paired_coverage_of_eligible": 1.0,
+          "scored": 735,
+          "scored_outcomes_without_trailing": 0,
+          "stock_dates": 735
+        }
+      },
+      "counts": {
+        "dispositions": {
+          "eligible": 4287,
+          "flat_outcome": 3,
+          "missing_prices": 0,
+          "quality_rejected": 0,
+          "right_censored": 120,
+          "spin_off": 0
+        },
+        "outcome_coverage": 0.972108843537415,
+        "paired": 4287,
+        "paired_coverage": 0.972108843537415,
+        "paired_coverage_of_eligible": 1.0,
+        "scored": 4410,
+        "scored_outcomes_without_trailing": 0,
+        "stock_dates": 4410
+      },
+      "paired_dates": 715,
+      "sessions": 735
+    }
+  },
+  "horizon_sessions": 20,
+  "input_sha256": {
+    "px_AAPL.json.gz": "73396e223f732a16c7ec565da2e2baa05551e9ffef7dd92e2c2d830dde43386c",
+    "px_CVX.json.gz": "8b979fe4884ba37c9941a464bd156a880ada4eb1b530cda1cf94bf2fccdb04ee",
+    "px_GE.json.gz": "3a7c92927976a33c8e02b84a46d9fecac2c6b812456e7b2a667bd397b1dcc4de",
+    "px_IBM.json.gz": "2b8e5fb6fe5c027db001c0fde36d0f9f09882ef678c90f37e6ee5942f80f3ecc",
+    "px_JNJ.json.gz": "5e9cc8f9f893c047d1865f3f567eb7d2ce149f27748abf0ba10b2dc48cc2c767",
+    "px_KO.json.gz": "7e16ee9e7ec2015e96e4a897ac94ef58f981996bcaccb330b14e8ec406b575a8",
+    "px_MSFT.json.gz": "46294d76ec4a11d4220d8a32cd68e68bcf59c64b3b5a25f6b5b94127b665729a",
+    "px_PG.json.gz": "124e6db62236c9198885b087b828e30e2b665c1dac9e05887ffd2987a193bbeb",
+    "px_SPY.json.gz": "f0550b5460da9956ce9316d3447cdaf9d63fff481f3d7519f7cf3f3c31f67cac",
+    "px_T.json.gz": "413ca3ffeca69735b1b925103363fe340c6be5a44331bbf373d2b65c8591b354",
+    "px_XOM.json.gz": "17323ffbd7d142f876073f2a87ccab708a0c136ecd3332a139d1acb2a5427541"
+  },
+  "libraries": {
+    "numpy": "2.5.1",
+    "pandas": "3.0.5",
+    "python": "3.12.13",
+    "scipy": "1.18.0"
+  },
+  "live_forecast_status": "unvalidated",
+  "periods": {
+    "2021\u201323": [
+      "2021-01-04",
+      "2023-12-29"
+    ],
+    "2024\u201326": [
+      "2024-01-02",
+      "2026-12-04"
+    ],
+    "train": [
+      "2013-01-02",
+      "2020-12-31"
+    ]
+  },
+  "positive_bounds": {
+    "2021\u201323": {
+      "constant_training": false,
+      "trailing_same_stock": false
+    },
+    "2024\u201326": {
+      "constant_training": false,
+      "trailing_same_stock": false
+    }
+  },
+  "price_basis": "Archived split-adjusted Yahoo quote OHLC, excluding ordinary cash dividends",
+  "protocol_sha256": "9a0fc6ee1e3673086d1db0f8ab1dd66ce2669e0f33782840d0c069f040c1c46a",
+  "quality_rejection_checks": {
+    "AAPL": {
+      "2021\u201323": {},
+      "2024\u201326": {}
+    },
+    "CVX": {
+      "2021\u201323": {},
+      "2024\u201326": {}
+    },
+    "GE": {
+      "train": {}
+    },
+    "IBM": {
+      "train": {}
+    },
+    "JNJ": {
+      "2021\u201323": {},
+      "2024\u201326": {}
+    },
+    "KO": {
+      "train": {}
+    },
+    "MSFT": {
+      "2021\u201323": {},
+      "2024\u201326": {}
+    },
+    "PG": {
+      "2021\u201323": {},
+      "2024\u201326": {}
+    },
+    "T": {
+      "train": {}
+    },
+    "XOM": {
+      "2021\u201323": {},
+      "2024\u201326": {}
+    }
+  },
+  "research_gate_passed": false,
+  "scope": "Retrospective US large-cap price directions. Archived price revisions, surviving-name selection and prior research on this universe can limit transfer. Intervals are conditional on the fixed calibration and approximate under dependence beyond 20 sessions. Research only.",
+  "score_version": "direction-v2",
+  "scorer_sha256": {
+    "analyzer.py": "b57ad7225bb94bcc1deaaef24ec057f80e189e77e147d36803e6149afc8e67be",
+    "config.py": "ec61e9108accc5780bc9d219edd5c426b9362b60d703da2169f37d4633eb14e4",
+    "data_validator.py": "c2135c1ac377e155d4f23b653032d6d673fb38b771a91926296d3ce417d7c3ba",
+    "equity_asia_sessions.py": "48d43e1dc6da1c809219c08d5da372846a95fb1add474c692aa9a6b24ac36595",
+    "evaluation/replay_score.py": "4a816eb291f4a569505eb78aaf45b5e5c363d6d23a06f33b3e9812d457c94edb",
+    "index_market_sessions.py": "075f34e8a06fc9bd49ccd62cf1f0c4c886c15af18ff4d78e624bd2ae0b7badbe",
+    "indicators.py": "a9d78afab1c9cd530ebb124a57d0fbe189cea64a62d31c71fac3b2a5b838852c",
+    "levels.py": "75484c3e5dcbd917f1b9cfdb4418382362bbf8163e337c503aa685d6d825840c",
+    "patterns.py": "004f585522341322cd136543c448a70503013bcaa52763b57aae17a7c311d807",
+    "signals.py": "430e2e3bb1adc3688f9b228b6af07b5cf68a81c13f8a0952421b60a71e8cb921"
+  },
+  "separation_exclusions": {
+    "GE": [
+      "2019-02-26",
+      "2023-01-04",
+      "2024-04-02"
+    ],
+    "IBM": [
+      "2021-11-04"
+    ],
+    "JNJ": [
+      "2023-08-23"
+    ],
+    "T": [
+      "2022-04-11"
+    ]
+  },
+  "splits_in_archive": {
+    "AAPL": [
+      [
+        "2014-06-09",
+        7.0
+      ],
+      [
+        "2020-08-31",
+        4.0
+      ]
+    ],
+    "CVX": [],
+    "GE": [
+      [
+        "2019-02-26",
+        1.04
+      ],
+      [
+        "2021-08-02",
+        0.125
+      ],
+      [
+        "2023-01-04",
+        1.281
+      ],
+      [
+        "2024-04-02",
+        1.253
+      ]
+    ],
+    "IBM": [
+      [
+        "2021-11-04",
+        1.046
+      ]
+    ],
+    "JNJ": [],
+    "KO": [
+      [
+        "2012-08-13",
+        2.0
+      ]
+    ],
+    "MSFT": [],
+    "PG": [],
+    "T": [
+      [
+        "2022-04-11",
+        1.324
+      ]
+    ],
+    "XOM": []
+  },
+  "target": "From next session open to twentieth session close, excluding flat and listed separation windows",
+  "trailing_baseline": {
+    "count": 252,
+    "policy": "Continuous price history on the same stock, with exit on or before the signal close. Previously matured windows may span calendar periods. Require all 252 outcomes.",
+    "warmup": "All available earlier sessions in the stock archive"
+  },
+  "training": {
+    "bands": {
+      "40\u201359": {
+        "n": 3945,
+        "observed_up_share": 0.5008871989860583,
+        "probability": 0.5009588392744425,
+        "up": 1976
+      },
+      "<40": {
+        "n": 3126,
+        "observed_up_share": 0.5140754958413307,
+        "probability": 0.5139579858001883,
+        "up": 1607
+      },
+      ">=60": {
+        "n": 870,
+        "observed_up_share": 0.5057471264367817,
+        "probability": 0.505794090110215,
+        "up": 440
+      }
+    },
+    "by_symbol": {
+      "GE": {
+        "eligible": 1967,
+        "flat_outcome": 9,
+        "missing_prices": 0,
+        "quality_rejected": 0,
+        "right_censored": 20,
+        "spin_off": 19
+      },
+      "IBM": {
+        "eligible": 1994,
+        "flat_outcome": 1,
+        "missing_prices": 0,
+        "quality_rejected": 0,
+        "right_censored": 20,
+        "spin_off": 0
+      },
+      "KO": {
+        "eligible": 1988,
+        "flat_outcome": 7,
+        "missing_prices": 0,
+        "quality_rejected": 0,
+        "right_censored": 20,
+        "spin_off": 0
+      },
+      "T": {
+        "eligible": 1992,
+        "flat_outcome": 3,
+        "missing_prices": 0,
+        "quality_rejected": 0,
+        "right_censored": 20,
+        "spin_off": 0
+      }
+    },
+    "overall_up_share": 0.5066112580279561,
+    "prior_strength": 50
+  },
+  "weekday_closures": {
+    "2021\u201323": [
+      "2021-01-18",
+      "2021-02-15",
+      "2021-04-02",
+      "2021-05-31",
+      "2021-07-05",
+      "2021-09-06",
+      "2021-11-25",
+      "2021-12-24",
+      "2022-01-17",
+      "2022-02-21",
+      "2022-04-15",
+      "2022-05-30",
+      "2022-06-20",
+      "2022-07-04",
+      "2022-09-05",
+      "2022-11-24",
+      "2022-12-26",
+      "2023-01-02",
+      "2023-01-16",
+      "2023-02-20",
+      "2023-04-07",
+      "2023-05-29",
+      "2023-06-19",
+      "2023-07-04",
+      "2023-09-04",
+      "2023-11-23",
+      "2023-12-25"
+    ],
+    "2024\u201326": [
+      "2024-01-15",
+      "2024-02-19",
+      "2024-03-29",
+      "2024-05-27",
+      "2024-06-19",
+      "2024-07-04",
+      "2024-09-02",
+      "2024-11-28",
+      "2024-12-25",
+      "2025-01-01",
+      "2025-01-09",
+      "2025-01-20",
+      "2025-02-17",
+      "2025-04-18",
+      "2025-05-26",
+      "2025-06-19",
+      "2025-07-04",
+      "2025-09-01",
+      "2025-11-27",
+      "2025-12-25",
+      "2026-01-01",
+      "2026-01-19",
+      "2026-02-16",
+      "2026-04-03",
+      "2026-05-25",
+      "2026-06-19",
+      "2026-07-03",
+      "2026-09-07",
+      "2026-11-26"
+    ],
+    "train": [
+      "2013-01-21",
+      "2013-02-18",
+      "2013-03-29",
+      "2013-05-27",
+      "2013-07-04",
+      "2013-09-02",
+      "2013-11-28",
+      "2013-12-25",
+      "2014-01-01",
+      "2014-01-20",
+      "2014-02-17",
+      "2014-04-18",
+      "2014-05-26",
+      "2014-07-04",
+      "2014-09-01",
+      "2014-11-27",
+      "2014-12-25",
+      "2015-01-01",
+      "2015-01-19",
+      "2015-02-16",
+      "2015-04-03",
+      "2015-05-25",
+      "2015-07-03",
+      "2015-09-07",
+      "2015-11-26",
+      "2015-12-25",
+      "2016-01-01",
+      "2016-01-18",
+      "2016-02-15",
+      "2016-03-25",
+      "2016-05-30",
+      "2016-07-04",
+      "2016-09-05",
+      "2016-11-24",
+      "2016-12-26",
+      "2017-01-02",
+      "2017-01-16",
+      "2017-02-20",
+      "2017-04-14",
+      "2017-05-29",
+      "2017-07-04",
+      "2017-09-04",
+      "2017-11-23",
+      "2017-12-25",
+      "2018-01-01",
+      "2018-01-15",
+      "2018-02-19",
+      "2018-03-30",
+      "2018-05-28",
+      "2018-07-04",
+      "2018-09-03",
+      "2018-11-22",
+      "2018-12-05",
+      "2018-12-25",
+      "2019-01-01",
+      "2019-01-21",
+      "2019-02-18",
+      "2019-04-19",
+      "2019-05-27",
+      "2019-07-04",
+      "2019-09-02",
+      "2019-11-28",
+      "2019-12-25",
+      "2020-01-01",
+      "2020-01-20",
+      "2020-02-17",
+      "2020-04-10",
+      "2020-05-25",
+      "2020-07-03",
+      "2020-09-07",
+      "2020-11-26",
+      "2020-12-25"
+    ]
+  }
+}

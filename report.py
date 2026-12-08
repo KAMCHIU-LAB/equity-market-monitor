@@ -16,6 +16,11 @@ console = Console()
 _cur = "$"  # module-level currency symbol, set by generate_report
 _DATA_SOURCE_LABELS = {"synthetic": "模拟行情", "local_csv": "本地 CSV", "provider": "行情接口"}
 _PROTOCOL_20D_LABELS = {"up": "看多", "down": "看空", "neutral": "无判断"}
+_ROBUSTNESS_LABELS = {
+    "no_votes": "无方向票",
+    "band_sensitive": "档位有变化",
+    "unchanged_in_tested_cases": "所测档位不变",
+}
 
 
 def _score_color(score: int) -> str:
@@ -87,7 +92,7 @@ def generate_summary_table(results: dict[str, dict]):
     excluded = {}
     table = Table(box=box.ROUNDED, border_style="cyan",
                   caption="方向分反映触发的规则。各标的参与计算的信息可能不同。")
-    for heading in ("代码 / 来源", "价格", "5日", "方向分", "规则偏向", "有效方向维度", "强冲突"):
+    for heading in ("代码 / 来源", "价格", "5日", "方向分", "规则偏向", "有效方向维度", "强冲突", "20 日档位检验"):
         table.add_column(heading)
 
     for sym, a in results.items():
@@ -103,13 +108,17 @@ def generate_summary_table(results: dict[str, dict]):
         evidence = a.get("score_evidence", {})
         dimension_count = len(evidence["directional_dimensions"]) if "directional_dimensions" in evidence else None
         conflict = "有" if evidence.get("strong_conflict") else "无"
+        robustness = a.get("evidence_robustness") or {}
+        if (robustness.get("scope") or {}).get("data_quality_status") == "warning":
+            identity.append(" · 质量告警", style="yellow")
         table.add_row(identity,
                       f"{currency}{snapshot['price']:.2f}" if snapshot.get("price") is not None else "—",
                       f"{change:+.1f}%" if change is not None else "—",
                       f"[{_score_color(score)}]{score}[/]",
                       a["recommendation"][1] if evidence else "旧版规则",
                       str(dimension_count) if dimension_count is not None else "—",
-                      conflict if evidence else "—")
+                      conflict if evidence else "—",
+                      _ROBUSTNESS_LABELS.get(robustness.get("status"), "—"))
     table.title = f"自选股方向对比 · 已评分 {len(results) - len(excluded)}/{len(results)}"
     console.print(table if table.rows else Text(table.title, style="bold cyan"))
     for sym, reason in excluded.items():
@@ -158,6 +167,8 @@ def _print_verdict(analysis: dict):
     if trend.get("details"):
         content.append(" · " + "；".join(trend["details"][:3]), style="dim")
     content.append("\n预测状态：未验证。方向分描述当前规则偏向。", style="bold")
+    if robustness := analysis.get("evidence_robustness"):
+        _append_evidence_robustness(content, robustness, score)
     sensitivity = analysis.get("score_sensitivity")
     if sensitivity is not None:
         tested = sensitivity["votes_tested"]
@@ -178,6 +189,41 @@ def _print_verdict(analysis: dict):
                 content.append(f" · 20 日协议 {_PROTOCOL_20D_LABELS[protocol_band]} → "
                                f"{_PROTOCOL_20D_LABELS[change['protocol_20d_band']]}")
     console.print(Panel(content, title="方向与依据", border_style=color))
+
+
+def _append_evidence_robustness(content: Text, robustness: dict, score: int):
+    band = robustness["protocol_20d_band"]
+    label = _PROTOCOL_20D_LABELS[band]
+    status = robustness["status"]
+    content.append(f"\n\n20 日档位检验：{label} · {_ROBUSTNESS_LABELS[status]}")
+    cap = robustness["trend_cap"]
+    if status != "no_votes":
+        low, high = robustness["fixed_cap_score_range"]
+        condition = f"保留{cap['condition']} {cap['limit']} 分封顶" if cap["applies"] else "当前趋势不触发封顶"
+        content.append(f"\n逐票或逐组移除的分数范围（含原分）：{low}–{high} · {condition}")
+        if robustness["single_vote_band_changes"]:
+            content.append(f" · {len(robustness['single_vote_band_changes'])} 票单独移除会翻档")
+        if robustness["unannotated_votes"]:
+            content.append(f" · {robustness['unannotated_votes']} 票来源关系未标注")
+        if robustness["opposing_votes"] and not robustness["strong_conflict"]:
+            content.append(" · 同时有多空票")
+        for axis, title in (("source_groups", "共同来源"), ("dimensions", "投票维度")):
+            tests = robustness[axis]
+            changed = [case for case in tests["cases"] if case["protocol_20d_band"] != band]
+            if changed:
+                changed.sort(key=lambda case: abs(case["score"] - score), reverse=True)
+                entries = [f"{case['name']}（{label} → {_PROTOCOL_20D_LABELS[case['protocol_20d_band']]}, "
+                           f"{score} → {case['score']} 分）" for case in changed[:2]]
+                if len(changed) > 2:
+                    entries.append(f"另有 {len(changed) - 2} 项")
+                content.append(f"\n移除{title}改变档位：{'、'.join(entries)}")
+            elif tests["dominant"]:
+                primary = "、".join(tests["dominant"][:2])
+                content.append(f"\n{title}中分数变化最大：{primary}（档位不变）")
+    if cap["binding"]:
+        uncapped_label = _PROTOCOL_20D_LABELS[cap["uncapped_protocol_20d_band"]]
+        result = f"{label} → {uncapped_label}" if cap["removal_changes_band"] else "档位不变"
+        content.append(f"\n仅取消趋势封顶：{score} → {cap['uncapped_score']} 分 · {result}")
 
 
 def _print_key_levels(levels_data: dict):

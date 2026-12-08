@@ -16,6 +16,9 @@ from config import (
 )
 
 
+STOCK_DAILY_BARS_SOURCE = "stock.daily_bars"
+
+
 def compare_indicator(left: float, right: float) -> int:
     """Three-way comparison, ignoring floating-point noise in calculated indicators."""
     if isclose(left, right, rel_tol=1e-12, abs_tol=1e-12):
